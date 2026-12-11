@@ -134,7 +134,7 @@ game:GetService("RunService").RenderStepped:Connect(function()
 end)
 
 -- SHOT METER: hold to fill the bar, let go in the green
-local METER_TIME = 1.0       -- must match BallServer
+local METER_TIME = 0.7       -- must match BallServer
 local GREEN_CENTER = 0.9
 local function greenHalfWidth(distance)
 	-- close shots get a big green window, long shots a tiny one

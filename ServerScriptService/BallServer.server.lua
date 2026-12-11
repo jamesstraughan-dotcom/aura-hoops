@@ -376,7 +376,7 @@ local shotTracks = {} -- character -> {track = AnimationTrack, released = bool}
 local SHOT_BALL_OFFSET = Vector3.new(-0.2, 0.75, -0.35) -- while a shot animation plays, the ball rides just above the shooting hand
 
 -- shot meter (the player script uses the same numbers to draw the bar)
-local METER_TIME = 1.0
+local METER_TIME = 0.7
 local GREEN_CENTER = 0.9
 local function greenHalfWidth(distance)
 	if distance <= 10 then return 0.06 end
