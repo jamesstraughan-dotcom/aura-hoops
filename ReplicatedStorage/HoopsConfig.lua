@@ -1,0 +1,245 @@
+-- Aura Hoops: shared settings for levels, perks, rebirth and the shop.
+-- Used by the server (ProgressionServer, BallServer) and by the player scripts.
+local Config = {}
+
+Config.MAX_LEVEL = 80
+Config.POINTS_PER_PERK = 10     -- you can put up to 10 points into each perk
+Config.REBIRTH_BONUS = 2        -- each rebirth gives every perk +2 for free
+Config.MAX_REBIRTHS = 5         -- so a perk can reach 10 + 2*5 = 20 at most
+Config.PERK_POINTS_PER_LEVEL = 1
+
+Config.PERKS = {
+	{id = "Accuracy",    name = "Shooting Accuracy", info = "Bigger green window"},
+	{id = "Range",       name = "Shooting Range",    info = "Long shots go in more often"},
+	{id = "Dribbling",   name = "Dribbling",         info = "Harder to tackle you"},
+	{id = "Physicality", name = "Physicality",       info = "Stronger tackles, get up faster"},
+	{id = "Passing",     name = "Passing",           info = "Faster, longer passes"},
+	{id = "Tackling",    name = "Tackling",          info = "Longer reach, faster tackles"},
+	{id = "Stamina",     name = "Stamina",           info = "Sprint for longer"},
+}
+
+-- XP you get for each action
+Config.XP = {
+	TwoPointer = 25,
+	ThreePointer = 40,
+	Assist = 20,          -- your pass led to a basket (creating a chance)
+	PassCompleted = 3,    -- a pass your teammate caught
+	Steal = 10,
+	Interception = 10,
+	Win = 150,
+	Loss = 40,            -- you still get something for playing the game
+}
+
+-- XP needed to go from `level` to the next level
+function Config.xpToNext(level)
+	return 100 + 25 * level
+end
+
+-- Robux shop: instant levels. Put the Developer Product IDs here once they exist.
+Config.PRODUCTS = {
+	{levels = 5, productId = 3742425342, price = 150, label = "+5 Levels"},
+
+}
+
+------------------------------------------------------------------
+-- COSMETICS
+-- category: Kit, Aura, Headband, Shoes
+-- source: "Shop" (buy for $100 cash or 50 Robux) or "Pass" (Baller Pass reward)
+------------------------------------------------------------------
+local function rgb(r, g, b) return Color3.fromRGB(r, g, b) end
+Config.CATEGORIES = {"Kit", "Aura", "Headband", "Shoes"}
+Config.ITEMS = {
+	-- kits: a = jersey, b = shorts, c = trim/number
+	{id = "KitWhite",   cat = "Kit", name = "Classic White", source = "Shop", a = rgb(240,240,240), b = rgb(240,240,240), c = rgb(150,60,230)},
+	{id = "KitBlack",   cat = "Kit", name = "Midnight Black", source = "Shop", a = rgb(25,25,30), b = rgb(25,25,30), c = rgb(255,200,40)},
+	{id = "KitBlue",    cat = "Kit", name = "Royal Blue", source = "Shop", a = rgb(30,70,200), b = rgb(30,70,200), c = rgb(255,255,255)},
+	{id = "KitPurple",  cat = "Kit", name = "Aura Purple", source = "Pass", a = rgb(120,40,200), b = rgb(70,20,120), c = rgb(255,200,40)},
+	{id = "KitGold",    cat = "Kit", name = "Gold Rush", source = "Pass", a = rgb(255,195,30), b = rgb(255,195,30), c = rgb(40,20,70)},
+	{id = "KitInferno", cat = "Kit", name = "Inferno", source = "Pass", a = rgb(220,50,20), b = rgb(30,10,5), c = rgb(255,160,0), neon = true},
+	{id = "KitGalaxy",  cat = "Kit", name = "Galaxy", source = "Pass", a = rgb(20,10,50), b = rgb(20,10,50), c = rgb(0,230,255), neon = true},
+	{id = "KitStreet",  cat = "Kit", name = "Street Legend", source = "Level", a = rgb(15,15,20), b = rgb(15,15,20), c = rgb(255,40,140), neon = true},
+	-- aura glows
+	{id = "AuraBlue",    cat = "Aura", name = "Blue Glow", source = "Shop", a = rgb(60,140,255)},
+	{id = "AuraGreen",   cat = "Aura", name = "Green Glow", source = "Shop", a = rgb(60,230,100)},
+	{id = "AuraRed",     cat = "Aura", name = "Red Glow", source = "Shop", a = rgb(255,60,60)},
+	{id = "AuraPurple",  cat = "Aura", name = "Purple Aura", source = "Pass", a = rgb(170,70,255)},
+	{id = "AuraGold",    cat = "Aura", name = "Golden Aura", source = "Pass", a = rgb(255,200,40)},
+	{id = "AuraFire",    cat = "Aura", name = "Fire Aura", source = "Pass", a = rgb(255,120,20), b = rgb(255,40,0)},
+	{id = "AuraRainbow", cat = "Aura", name = "Rainbow Aura", source = "Pass", rainbow = true},
+	{id = "AuraRookie",  cat = "Aura", name = "Rookie Flame", source = "Level", a = rgb(255,150,20), b = rgb(255,50,0)},
+	-- headbands
+	{id = "BandWhite",  cat = "Headband", name = "White Headband", source = "Shop", a = rgb(240,240,240)},
+	{id = "BandBlack",  cat = "Headband", name = "Black Headband", source = "Shop", a = rgb(25,25,30)},
+	{id = "BandRed",    cat = "Headband", name = "Red Headband", source = "Shop", a = rgb(210,30,30)},
+	{id = "BandPurple", cat = "Headband", name = "Purple Headband", source = "Pass", a = rgb(150,60,230)},
+	{id = "BandGold",   cat = "Headband", name = "Gold Headband", source = "Pass", a = rgb(255,200,40), neon = true},
+	{id = "BandNeon",   cat = "Headband", name = "Neon Headband", source = "Pass", a = rgb(60,255,120), neon = true},
+	{id = "BandDiamond",cat = "Headband", name = "Diamond Headband", source = "Pass", a = rgb(160,240,255), neon = true},
+	-- shoes
+	{id = "ShoeWhite",  cat = "Shoes", name = "White Kicks", source = "Shop", a = rgb(240,240,240), b = rgb(200,200,200)},
+	{id = "ShoeBlack",  cat = "Shoes", name = "Black Kicks", source = "Shop", a = rgb(25,25,30), b = rgb(240,240,240)},
+	{id = "ShoeRed",    cat = "Shoes", name = "Red Kicks", source = "Shop", a = rgb(210,30,30), b = rgb(240,240,240)},
+	{id = "ShoePurple", cat = "Shoes", name = "Purple Kicks", source = "Pass", a = rgb(150,60,230), b = rgb(255,200,40)},
+	{id = "ShoeGold",   cat = "Shoes", name = "Gold Kicks", source = "Pass", a = rgb(255,200,40), b = rgb(25,25,30), neon = true},
+	{id = "ShoeNeon",   cat = "Shoes", name = "Neon Kicks", source = "Pass", a = rgb(60,255,120), b = rgb(25,25,30), neon = true},
+	{id = "ShoeLava",   cat = "Shoes", name = "Lava Kicks", source = "Pass", a = rgb(255,90,0), b = rgb(30,10,5), neon = true},
+	{id = "ShoeIce",    cat = "Shoes", name = "Ice Kicks", source = "Level", a = rgb(140,230,255), b = rgb(255,255,255), neon = true},
+}
+-- FREE LEVEL REWARDS: flashy items you unlock just by playing (and they get put on for you)
+Config.LEVEL_REWARDS = {[2] = "AuraRookie", [4] = "ShoeIce", [6] = "KitStreet"}
+Config.ITEM_BY_ID = {}
+for _, item in ipairs(Config.ITEMS) do Config.ITEM_BY_ID[item.id] = item end
+
+-- shop prices
+Config.ITEM_CASH_PRICE = 100
+Config.ITEM_ROBUX_PRICE = 50
+-- the Developer Product for each shop item (50 Robux each)
+Config.ITEM_PRODUCTS = {
+	KitWhite = 3742429336, KitBlack = 3742429341, KitBlue = 3742429351,
+	AuraBlue = 3742429498, AuraGreen = 3742429507, AuraRed = 3742429522,
+	BandWhite = 3742429535, BandBlack = 3742429546, BandRed = 3742429553,
+	ShoeWhite = 3742429636, ShoeBlack = 3742429648, ShoeRed = 3742429656,
+}
+
+-- cash from playing: $50 for every 30 minutes in the game
+Config.PLAYTIME_CASH = 15
+Config.PLAYTIME_SECONDS = 5 * 60
+-- cash for doing things in a game (real players only)
+Config.CASH = {Basket = 3, Win = 25, Loss = 10}
+
+-- DAILY LOGIN: cash for each day in a row you play (day 7 is the big one, then it starts again)
+Config.DAILY_LOGIN = {25, 35, 50, 60, 75, 90, 150}
+
+-- DAILY CHALLENGES: 3 picked each day
+Config.CHALLENGES = {
+	{id = "Baskets", text = "Score %d baskets", goal = 10},
+	{id = "Greens", text = "Hit %d green releases", goal = 5},
+	{id = "Wins", text = "Win %d games", goal = 2},
+	{id = "Steals", text = "Steal the ball %d times", goal = 3},
+	{id = "Threes", text = "Make %d three-pointers", goal = 3},
+	{id = "Assists", text = "Get %d assists", goal = 3},
+	{id = "Games", text = "Play %d full games", goal = 3},
+	{id = "Dunks", text = "Dunk %d times", goal = 3},
+	{id = "Ankles", text = "Break %d ankles (crossover)", goal = 2},
+}
+Config.CHALLENGES_BY_ID = {}
+for _, c in ipairs(Config.CHALLENGES) do Config.CHALLENGES_BY_ID[c.id] = c end
+Config.CHALLENGES_PER_DAY = 3
+Config.CHALLENGE_REWARD = {cash = 40, xp = 100}
+Config.CHALLENGE_ALL_BONUS = {cash = 75, xp = 200}
+
+-- WIN STREAKS: +10% win XP for each win in a row (up to +50%)
+Config.STREAK_BONUS_PER_WIN = 0.1
+Config.STREAK_BONUS_MAX = 0.5
+
+-- MOVES
+Config.DUNK_RANGE = 6          -- studs from the rim to dunk instead of shooting
+Config.CROSSOVER_COOLDOWN = 2.5
+Config.CROSSOVER_STAMINA = 25
+Config.ANKLE_BREAK_CHANCE = 0.45
+Config.CONTEST_RANGE = 5       -- a defender this close makes your shot harder
+-- TACKLING
+Config.TACKLE_RANGE = 10       -- reach when the tackle arrives
+Config.TACKLE_LUNGE_RANGE = 13 -- you lunge at a ball carrier this close (red ring shows)
+Config.TACKLE_SUCCESS = 0.5
+Config.DUNK_MAKE = 0.85          -- open dunk
+Config.DUNK_MAKE_CONTESTED = 0.4 -- a defender at the rim
+Config.STEAL_IMMUNITY = 1.2      -- seconds you are safe after you get the ball
+Config.TACKLE_COOLDOWN = 1.5
+
+------------------------------------------------------------------
+-- BALLER PASS: 40 tiers. Everyone earns pass XP from playing.
+-- With the pass (200 Robux) you get every tier's reward;
+-- without it you still get the free cash every 5 tiers.
+------------------------------------------------------------------
+Config.PASS_ID = 2117910728
+Config.PASS_PRICE = 200
+Config.PASS_TIERS = 40
+Config.PASS_XP_PER_TIER = 300
+Config.PASS_REWARDS = {}  -- [tier] = {item = id} or {cash = n}
+do
+	local passItems = {
+		[2] = "BandPurple", [4] = "AuraPurple", [6] = "ShoePurple", [8] = "KitPurple",
+		[11] = "BandGold", [14] = "ShoeGold", [17] = "AuraGold", [20] = "KitGold",
+		[23] = "BandNeon", [26] = "ShoeNeon", [29] = "AuraFire", [32] = "KitInferno",
+		[34] = "BandDiamond", [36] = "ShoeLava", [38] = "KitGalaxy", [40] = "AuraRainbow",
+	}
+	for tier = 1, Config.PASS_TIERS do
+		Config.PASS_REWARDS[tier] = passItems[tier] and {item = passItems[tier]} or {cash = 25}
+	end
+end
+Config.PASS_FREE_CASH = 25 -- everyone gets this at every 5th tier
+
+------------------------------------------------------------------
+-- MATCHMAKING + RANKED
+------------------------------------------------------------------
+Config.PLAYLISTS = {
+	{id = "1v1", size = 1},
+	{id = "2v2", size = 2},
+	{id = "3v3", size = 3},
+	{id = "6v6", size = 6},
+}
+Config.PLAYLIST_SIZE = {["1v1"] = 1, ["2v2"] = 2, ["3v3"] = 3, ["6v6"] = 6}
+Config.MAX_PARTY = 6
+Config.UNRANKED_BOT_WAIT = 20   -- seconds before unranked fills empty spots with bots
+Config.MATCH_LENGTH_QUEUED = 240
+
+-- ranks: each one covers 60 MMR, split into 4 divisions of 15 MMR
+Config.START_MMR = 450
+Config.MMR_PER_RANK = 60
+Config.PLACEMENT_MATCHES = 5
+Config.MMR_K = 20             -- roughly +/-10 per game against an even team
+Config.MMR_K_PLACEMENT = 40   -- bigger swings while placing
+Config.RANK_TIERS = {
+	{name = "Bronze",   color = Color3.fromRGB(190, 120, 70)},
+	{name = "Silver",   color = Color3.fromRGB(200, 205, 215)},
+	{name = "Gold",     color = Color3.fromRGB(255, 200, 40)},
+	{name = "Platinum", color = Color3.fromRGB(80, 230, 220)},
+	{name = "Diamond",  color = Color3.fromRGB(80, 150, 255)},
+	{name = "Champion", color = Color3.fromRGB(170, 70, 255)},
+	{name = "Legend",   color = Color3.fromRGB(255, 80, 120)},
+}
+Config.TOP_RANK = {name = "Aura God", color = Color3.fromRGB(255, 255, 255)}
+local ROMAN = {"I", "II", "III", "IV"}
+
+-- returns name ("Gold II"), division ("Division III"), colour, and how far through the division (0-1)
+function Config.rankFor(mmr)
+	mmr = math.max(0, mmr)
+	local index = mmr // Config.MMR_PER_RANK -- 0-based rank number
+	local tierCount = #Config.RANK_TIERS * 3
+	if index >= tierCount then
+		return Config.TOP_RANK.name, "", Config.TOP_RANK.color, 1
+	end
+	local tier = Config.RANK_TIERS[index // 3 + 1]
+	local level = index % 3 + 1
+	local within = mmr % Config.MMR_PER_RANK
+	local perDiv = Config.MMR_PER_RANK / 4
+	local div = math.floor(within / perDiv) + 1
+	return tier.name .. " " .. ROMAN[level], "Division " .. ROMAN[div], tier.color, (within % perDiv) / perDiv
+end
+
+-- match settings
+Config.MATCH_LENGTH = 240   -- seconds in a game
+Config.INTERMISSION = 12    -- seconds between games
+
+-- how perks change the game. `s` is the perk's total value (0 to 20)
+Config.Effects = {}
+function Config.Effects.greenMultiplier(s) return 1 + 0.04 * s end          -- up to 1.8x green window
+function Config.Effects.slightMakeBonus(s) return 0.015 * s end             -- slightly-off shots go in more
+function Config.Effects.rangeBonus(s) return 1.2 * s end                    -- studs added before long-shot penalty
+function Config.Effects.dribbleProtect(s) return 0.015 * s end              -- lowers tackle success against you
+function Config.Effects.physicalityTackle(s) return 0.015 * s end           -- raises your tackle success
+function Config.Effects.knockReduction(s) return 0.03 * s end               -- seconds less on the floor
+function Config.Effects.passSpeed(s) return 1 - 0.02 * s end                -- flight time multiplier
+function Config.Effects.passRange(s) return 2 * s end
+function Config.Effects.tackleRange(s) return 0.15 * s end
+function Config.Effects.tackleCooldown(s) return 0.05 * s end
+function Config.Effects.maxStamina(s) return 100 + 10 * s end
+function Config.Effects.staminaRegen(s) return 15 + 0.75 * s end
+
+-- read a perk value from a character (players get these as attributes; bots have none)
+function Config.perk(character, id)
+	return (character and character:GetAttribute("Perk_" .. id)) or 0
+end
+
+return Config

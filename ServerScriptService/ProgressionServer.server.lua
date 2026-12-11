@@ -1,0 +1,581 @@
+-- Aura Hoops: levels, XP, perks, rebirth, Robux levels and saving.
+local Players = game:GetService("Players")
+local DataStoreService = game:GetService("DataStoreService")
+local MarketplaceService = game:GetService("MarketplaceService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+local HttpService = game:GetService("HttpService")
+
+local Config = require(ReplicatedStorage:WaitForChild("HoopsConfig"))
+local remotes = ReplicatedStorage:WaitForChild("HoopsRemotes")
+local SpendPerk = remotes:WaitForChild("SpendPerk")
+local RebirthRemote = remotes:WaitForChild("Rebirth")
+local ResetPerks = remotes:WaitForChild("ResetPerks")
+local XPGained = remotes:WaitForChild("XPGained")
+local BuyItem = remotes:WaitForChild("BuyItem")
+local EquipItem = remotes:WaitForChild("EquipItem")
+
+local store
+local storeOk = pcall(function() store = DataStoreService:GetDataStore("AuraHoopsPlayers_v1") end)
+local winsBoard, pointsBoard
+pcall(function()
+	winsBoard = DataStoreService:GetOrderedDataStore("AllTimeWins_v1")
+	pointsBoard = DataStoreService:GetOrderedDataStore("AllTimePoints_v1")
+end)
+local hasPass = {} -- [player] = true if they own the Baller Pass
+
+local data = {}      -- [player] = table
+local loaded = {}    -- [player] = true once their data loaded safely
+
+local function defaultData()
+	local d = {Level = 1, XP = 0, Rebirths = 0, Perks = {}, Purchases = {},
+		Cash = 0, PlaySeconds = 0, Owned = {}, Equipped = {},
+		PassXP = 0, PassClaimed = 0, FreeClaimed = 0, Wins = 0, TotalPoints = 0, Ranked = {},
+		WinStreak = 0, BestStreak = 0, LastLoginDay = 0, LoginStreak = 0, Daily = {day = 0, list = {}, bonus = false}}
+	for _, p in ipairs(Config.PERKS) do d.Perks[p.id] = 0 end
+	return d
+end
+
+local function pointsEarned(d)
+	return (d.Level - 1) * Config.PERK_POINTS_PER_LEVEL
+end
+local function pointsSpent(d)
+	local n = 0
+	for _, v in pairs(d.Perks) do n += v end
+	return n
+end
+
+-- copy the data onto the player and their character so every script (and the UI) can read it
+local function publish(player)
+	local d = data[player]
+	if not d then return end
+	player:SetAttribute("Level", d.Level)
+	player:SetAttribute("XP", d.XP)
+	player:SetAttribute("XPNeeded", d.Level >= Config.MAX_LEVEL and 0 or Config.xpToNext(d.Level))
+	player:SetAttribute("Rebirths", d.Rebirths)
+	player:SetAttribute("PerkPoints", pointsEarned(d) - pointsSpent(d))
+	player:SetAttribute("Cash", d.Cash)
+	for _, pl in ipairs(Config.PLAYLISTS) do
+		local r = d.Ranked[pl.id]
+		player:SetAttribute("MMR_" .. pl.id, r and r.mmr or Config.START_MMR)
+		player:SetAttribute("Played_" .. pl.id, r and r.played or 0)
+		player:SetAttribute("RankWins_" .. pl.id, r and r.wins or 0)
+	end
+	player:SetAttribute("Owned", HttpService:JSONEncode(d.Owned))
+	player:SetAttribute("PassXP", d.PassXP)
+	player:SetAttribute("PassTier", math.min(Config.PASS_TIERS, d.PassXP // Config.PASS_XP_PER_TIER))
+	player:SetAttribute("HasPass", hasPass[player] == true)
+	player:SetAttribute("Wins", d.Wins)
+	player:SetAttribute("TotalPoints", d.TotalPoints)
+	player:SetAttribute("WinStreak", d.WinStreak or 0)
+	player:SetAttribute("LoginStreak", d.LoginStreak or 0)
+	local ch = {}
+	for _, c in ipairs(d.Daily and d.Daily.list or {}) do
+		local def = Config.CHALLENGES_BY_ID and Config.CHALLENGES_BY_ID[c.id]
+		if def then table.insert(ch, {text = string.format(def.text, def.goal), progress = c.progress, goal = def.goal, done = c.done}) end
+	end
+	player:SetAttribute("Challenges", HttpService:JSONEncode(ch))
+	player:SetAttribute("NextCashIn", Config.PLAYTIME_SECONDS - (d.PlaySeconds % Config.PLAYTIME_SECONDS))
+	for _, cat in ipairs(Config.CATEGORIES) do
+		player:SetAttribute("Equipped_" .. cat, d.Equipped[cat])
+	end
+	for _, p in ipairs(Config.PERKS) do
+		player:SetAttribute("Assigned_" .. p.id, d.Perks[p.id] or 0)
+	end
+	local ls = player:FindFirstChild("leaderstats")
+	if ls then
+		local lvl = ls:FindFirstChild("Level")
+		if not lvl then
+			lvl = Instance.new("IntValue")
+			lvl.Name = "Level"
+			lvl.Parent = ls
+		end
+		lvl.Value = d.Level
+	end
+	local character = player.Character
+	if character then
+		for _, p in ipairs(Config.PERKS) do
+			character:SetAttribute("Perk_" .. p.id, (d.Perks[p.id] or 0) + d.Rebirths * Config.REBIRTH_BONUS)
+		end
+	end
+end
+
+-- BALLER PASS: hand out every reward the player has reached and not been given yet
+local function claimPass(player)
+	local d = data[player]
+	if not d then return end
+	local tier = math.min(Config.PASS_TIERS, d.PassXP // Config.PASS_XP_PER_TIER)
+	local messages = {}
+	-- free track: cash every 5 tiers for everyone
+	while d.FreeClaimed + 5 <= tier do
+		d.FreeClaimed += 5
+		d.Cash += Config.PASS_FREE_CASH
+		table.insert(messages, "Tier " .. d.FreeClaimed .. ": +$" .. Config.PASS_FREE_CASH)
+	end
+	-- pass track
+	if hasPass[player] then
+		while d.PassClaimed < tier do
+			d.PassClaimed += 1
+			local reward = Config.PASS_REWARDS[d.PassClaimed]
+			if reward.item then
+				d.Owned[reward.item] = true
+				table.insert(messages, "Tier " .. d.PassClaimed .. ": " .. Config.ITEM_BY_ID[reward.item].name .. "!")
+			elseif reward.cash then
+				d.Cash += reward.cash
+			end
+		end
+	end
+	if #messages > 0 then
+		XPGained:FireClient(player, 0, "BALLER PASS  " .. messages[#messages], true)
+	end
+end
+
+local checkLevelRewards -- set further down
+local function addXP(player, amount, reason)
+	local d = data[player]
+	if not d or amount <= 0 then return end
+	d.PassXP = math.min(d.PassXP + amount, Config.PASS_TIERS * Config.PASS_XP_PER_TIER)
+	claimPass(player)
+	if d.Level >= Config.MAX_LEVEL then
+		publish(player)
+		XPGained:FireClient(player, amount, reason, false)
+		return
+	end
+	d.XP += amount
+	local leveledUp = false
+	while d.Level < Config.MAX_LEVEL and d.XP >= Config.xpToNext(d.Level) do
+		d.XP -= Config.xpToNext(d.Level)
+		d.Level += 1
+		leveledUp = true
+	end
+	if d.Level >= Config.MAX_LEVEL then d.XP = 0 end
+	publish(player)
+	XPGained:FireClient(player, amount, reason, leveledUp)
+	if leveledUp and checkLevelRewards then task.spawn(checkLevelRewards, player) end
+end
+
+local function addLevels(player, levels)
+	local d = data[player]
+	if not d then return end
+	d.Level = math.min(Config.MAX_LEVEL, d.Level + levels)
+	if d.Level >= Config.MAX_LEVEL then d.XP = 0 end
+	publish(player)
+	XPGained:FireClient(player, 0, "+" .. levels .. " Levels!", true)
+	if checkLevelRewards then task.spawn(checkLevelRewards, player) end
+end
+
+-- SAVING
+local function save(player)
+	local d = data[player]
+	if not d or not loaded[player] or not storeOk then return end
+	-- all-time leaderboards
+	if winsBoard and d.Wins > 0 then pcall(function() winsBoard:SetAsync("User_" .. player.UserId, d.Wins) end) end
+	if pointsBoard and d.TotalPoints > 0 then pcall(function() pointsBoard:SetAsync("User_" .. player.UserId, d.TotalPoints) end) end
+	local ok, err = pcall(function()
+		store:UpdateAsync("User_" .. player.UserId, function()
+			return d, {player.UserId}
+		end)
+	end)
+	if not ok then warn("Aura Hoops: could not save " .. player.Name .. ": " .. tostring(err)) end
+end
+
+local function load(player)
+	local d = defaultData()
+	local ok = false
+	if storeOk then
+		for attempt = 1, 3 do
+			local saved
+			ok = pcall(function() saved = store:GetAsync("User_" .. player.UserId) end)
+			if ok then
+				if type(saved) == "table" then
+					for k, v in pairs(saved) do d[k] = v end
+					for _, p in ipairs(Config.PERKS) do d.Perks[p.id] = d.Perks[p.id] or 0 end
+					d.Purchases = d.Purchases or {}
+					local fresh = defaultData()
+					for k, v in pairs(fresh) do if d[k] == nil then d[k] = v end end
+				end
+				break
+			end
+			task.wait(1)
+		end
+	end
+	data[player] = d
+	-- only save later if loading worked, so we never overwrite good data with an empty profile
+	loaded[player] = ok
+	if not ok then warn("Aura Hoops: progress could not be loaded for " .. player.Name .. " (it won't be saved this session)") end
+	publish(player)
+end
+
+local function checkPass(player)
+	local ok, owns = pcall(function()
+		return MarketplaceService:UserOwnsGamePassAsync(player.UserId, Config.PASS_ID)
+	end)
+	hasPass[player] = ok and owns or false
+end
+
+Players.PlayerAdded:Connect(function(player)
+	checkPass(player)
+	load(player)
+	claimPass(player)
+	publish(player)
+	player.CharacterAdded:Connect(function()
+		task.wait() -- let other scripts set up the character first
+		publish(player)
+	end)
+	if player.Character then publish(player) end
+end)
+for _, p in ipairs(Players:GetPlayers()) do task.spawn(load, p) end
+
+Players.PlayerRemoving:Connect(function(player)
+	save(player)
+	data[player] = nil
+	loaded[player] = nil
+	hasPass[player] = nil
+end)
+
+game:BindToClose(function()
+	for _, p in ipairs(Players:GetPlayers()) do task.spawn(save, p) end
+	task.wait(2)
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(120)
+		for _, p in ipairs(Players:GetPlayers()) do task.spawn(save, p) end
+	end
+end)
+
+-- PERKS
+SpendPerk.OnServerEvent:Connect(function(player, perkId)
+	local d = data[player]
+	if not d or type(perkId) ~= "string" or d.Perks[perkId] == nil then return end
+	if pointsEarned(d) - pointsSpent(d) <= 0 then return end
+	if d.Perks[perkId] >= Config.POINTS_PER_PERK then return end
+	d.Perks[perkId] += 1
+	publish(player)
+end)
+
+ResetPerks.OnServerEvent:Connect(function(player)
+	local d = data[player]
+	if not d then return end
+	for k in pairs(d.Perks) do d.Perks[k] = 0 end
+	publish(player)
+end)
+
+RebirthRemote.OnServerEvent:Connect(function(player)
+	local d = data[player]
+	if not d or d.Level < Config.MAX_LEVEL or d.Rebirths >= Config.MAX_REBIRTHS then return end
+	d.Rebirths += 1
+	d.Level = 1
+	d.XP = 0
+	for k in pairs(d.Perks) do d.Perks[k] = 0 end
+	publish(player)
+	XPGained:FireClient(player, 0, "REBIRTH " .. d.Rebirths .. "! All perks +" .. d.Rebirths * Config.REBIRTH_BONUS, true)
+	save(player)
+end)
+
+-- ROBUX: instant levels
+local levelsForProduct = {}
+for _, p in ipairs(Config.PRODUCTS) do
+	if p.productId ~= 0 then levelsForProduct[p.productId] = p.levels end
+end
+local itemForProduct = {}
+for itemId, productId in pairs(Config.ITEM_PRODUCTS) do itemForProduct[productId] = itemId end
+MarketplaceService.ProcessReceipt = function(receipt)
+	local player = Players:GetPlayerByUserId(receipt.PlayerId)
+	local levels = levelsForProduct[receipt.ProductId]
+	local itemId = itemForProduct[receipt.ProductId]
+	if not player or not (levels or itemId) or not data[player] or not loaded[player] then
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	local d = data[player]
+	if d.Purchases[receipt.PurchaseId] then
+		return Enum.ProductPurchaseDecision.PurchaseGranted -- already given
+	end
+	-- record the purchase and the new level together; only confirm once that's saved
+	local oldLevel, oldXP, hadItem = d.Level, d.XP, itemId and d.Owned[itemId]
+	d.Purchases[receipt.PurchaseId] = true
+	if levels then
+		d.Level = math.min(Config.MAX_LEVEL, d.Level + levels)
+		if d.Level >= Config.MAX_LEVEL then d.XP = 0 end
+	else
+		d.Owned[itemId] = true
+	end
+	local ok = storeOk and pcall(function()
+		store:UpdateAsync("User_" .. player.UserId, function() return d, {player.UserId} end)
+	end)
+	if not ok then
+		d.Purchases[receipt.PurchaseId] = nil
+		d.Level, d.XP = oldLevel, oldXP
+		if itemId and not hadItem then d.Owned[itemId] = nil end
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	if itemId then d.Equipped[Config.ITEM_BY_ID[itemId].cat] = itemId end
+	publish(player)
+	XPGained:FireClient(player, 0, levels and ("+" .. levels .. " Levels!") or ("Unlocked " .. Config.ITEM_BY_ID[itemId].name .. "!"), true)
+	return Enum.ProductPurchaseDecision.PurchaseGranted
+end
+
+-- other server scripts give XP through this: AwardXP:Fire(player, amount, reason)
+local award = ServerStorage:FindFirstChild("AwardXP") or Instance.new("BindableEvent")
+award.Name = "AwardXP"
+award.Parent = ServerStorage
+award.Event:Connect(function(player, amount, reason)
+	if typeof(player) == "Instance" and player:IsA("Player") then addXP(player, amount, reason) end
+end)
+-- for testing in Studio only: give levels without Robux
+local testLevels = ServerStorage:FindFirstChild("TestAddLevels") or Instance.new("BindableEvent")
+testLevels.Name = "TestAddLevels"
+testLevels.Parent = ServerStorage
+testLevels.Event:Connect(function(player, n)
+	if game:GetService("RunService"):IsStudio() then addLevels(player, n) end
+end)
+
+-- SHOP: buy with cash
+BuyItem.OnServerEvent:Connect(function(player, itemId)
+	local d = data[player]
+	local item = type(itemId) == "string" and Config.ITEM_BY_ID[itemId]
+	if not d or not item or item.source ~= "Shop" or d.Owned[itemId] then return end
+	if d.Cash < Config.ITEM_CASH_PRICE then return end
+	d.Cash -= Config.ITEM_CASH_PRICE
+	d.Owned[itemId] = true
+	d.Equipped[item.cat] = itemId
+	publish(player)
+	XPGained:FireClient(player, 0, "Unlocked " .. item.name .. "!", true)
+end)
+
+-- LOCKER: equip an item you own, or take a category off (itemId = nil)
+EquipItem.OnServerEvent:Connect(function(player, category, itemId)
+	local d = data[player]
+	if not d or type(category) ~= "string" or not table.find(Config.CATEGORIES, category) then return end
+	if itemId == nil then
+		d.Equipped[category] = nil
+	else
+		local item = type(itemId) == "string" and Config.ITEM_BY_ID[itemId]
+		if not item or item.cat ~= category or not d.Owned[itemId] then return end
+		d.Equipped[category] = itemId
+	end
+	publish(player)
+end)
+
+-- BALLER PASS bought in game
+MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, passId, purchased)
+	if passId == Config.PASS_ID and purchased then
+		hasPass[player] = true
+		claimPass(player)
+		publish(player)
+		XPGained:FireClient(player, 0, "BALLER PASS UNLOCKED!", true)
+	end
+end)
+
+-- WINS + POINTS for the all-time boards: AddStat:Fire(player, "Wins" or "TotalPoints", amount)
+local addStat = ServerStorage:FindFirstChild("AddStat") or Instance.new("BindableEvent")
+addStat.Name = "AddStat"
+addStat.Parent = ServerStorage
+local GameFx = remotes:WaitForChild("GameFx")
+
+-- DAILY CHALLENGES
+local function today() return os.time() // 86400 end
+local function refreshDaily(player)
+	local d = data[player]
+	if not d then return end
+	d.Daily = d.Daily or {day = 0, list = {}, bonus = false}
+	if d.Daily.day == today() then return end
+	local rng = Random.new(today() * 7919 + player.UserId % 100000)
+	local pool = table.clone(Config.CHALLENGES)
+	local list = {}
+	for _ = 1, math.min(Config.CHALLENGES_PER_DAY, #pool) do
+		local c = table.remove(pool, rng:NextInteger(1, #pool))
+		table.insert(list, {id = c.id, progress = 0, done = false})
+	end
+	d.Daily = {day = today(), list = list, bonus = false}
+end
+
+local function challengeProgress(player, id, amount)
+	local d = data[player]
+	if not d then return end
+	refreshDaily(player)
+	local changed = false
+	for _, c in ipairs(d.Daily.list) do
+		local def = Config.CHALLENGES_BY_ID[c.id]
+		if c.id == id and not c.done and def then
+			c.progress = math.min(def.goal, c.progress + amount)
+			changed = true
+			if c.progress >= def.goal then
+				c.done = true
+				d.Cash += Config.CHALLENGE_REWARD.cash
+				GameFx:FireClient(player, "challenge", {text = string.format(def.text, def.goal), cash = Config.CHALLENGE_REWARD.cash, xp = Config.CHALLENGE_REWARD.xp})
+				addXP(player, Config.CHALLENGE_REWARD.xp, "Challenge done!")
+			end
+		end
+	end
+	if changed and not d.Daily.bonus then
+		local all = true
+		for _, c in ipairs(d.Daily.list) do if not c.done then all = false end end
+		if all then
+			d.Daily.bonus = true
+			d.Cash += Config.CHALLENGE_ALL_BONUS.cash
+			GameFx:FireClient(player, "challenge", {text = "ALL DAILY CHALLENGES DONE!", cash = Config.CHALLENGE_ALL_BONUS.cash, xp = Config.CHALLENGE_ALL_BONUS.xp})
+			addXP(player, Config.CHALLENGE_ALL_BONUS.xp, "Daily bonus!")
+		end
+	end
+	if changed then publish(player) end
+end
+
+-- DAILY LOGIN REWARD
+local function dailyLogin(player)
+	local d = data[player]
+	if not d or not loaded[player] then return end
+	local t = today()
+	if d.LastLoginDay == t then return end
+	if d.LastLoginDay == t - 1 then
+		d.LoginStreak = (d.LoginStreak or 0) + 1
+	else
+		d.LoginStreak = 1
+	end
+	d.LastLoginDay = t
+	local dayIndex = ((d.LoginStreak - 1) % #Config.DAILY_LOGIN) + 1
+	local cash = Config.DAILY_LOGIN[dayIndex]
+	d.Cash += cash
+	publish(player)
+	task.delay(3, function()
+		if player.Parent then GameFx:FireClient(player, "daily", {streak = d.LoginStreak, day = dayIndex, cash = cash, rewards = Config.DAILY_LOGIN}) end
+	end)
+end
+
+-- FREE LEVEL REWARDS: hand them out (and put them on) as soon as you reach the level
+checkLevelRewards = function(player, quiet)
+	local d = data[player]
+	if not d then return end
+	local levels = {}
+	for level in pairs(Config.LEVEL_REWARDS) do table.insert(levels, level) end
+	table.sort(levels)
+	for _, level in ipairs(levels) do
+		local id = Config.LEVEL_REWARDS[level]
+		local item = Config.ITEM_BY_ID[id]
+		if item and d.Level >= level and not d.Owned[id] then
+			d.Owned[id] = true
+			d.Equipped[item.cat] = id
+			publish(player)
+			if not quiet then
+				task.wait(1.2)
+				if player.Parent then GameFx:FireClient(player, "unlock", {id = id, name = item.name, cat = item.cat, level = level}) end
+			end
+		end
+	end
+end
+
+Players.PlayerAdded:Connect(function(player)
+	local t = 0
+	while not data[player] and t < 30 do task.wait(0.5) t += 0.5 end
+	refreshDaily(player)
+	dailyLogin(player)
+	checkLevelRewards(player, true)
+	publish(player)
+end)
+for _, p in ipairs(Players:GetPlayers()) do
+	task.spawn(function()
+		local t = 0
+		while not data[p] and t < 30 do task.wait(0.5) t += 0.5 end
+		refreshDaily(p) dailyLogin(p) publish(p)
+	end)
+end
+
+-- AddStat:Fire(player, stat, amount, reason)
+--  Wins / Losses / TotalPoints / Cash / Ch_<challengeId>
+addStat.Event:Connect(function(player, stat, amount, reason)
+	local d = typeof(player) == "Instance" and data[player]
+	if not d or type(stat) ~= "string" or type(amount) ~= "number" then return end
+	if stat == "TotalPoints" then
+		d.TotalPoints += amount
+	elseif stat == "Wins" then
+		d.Wins += amount
+		d.WinStreak = (d.WinStreak or 0) + 1
+		d.BestStreak = math.max(d.BestStreak or 0, d.WinStreak)
+		d.Cash += Config.CASH.Win
+		if d.WinStreak >= 2 then
+			local bonus = math.min(Config.STREAK_BONUS_MAX, Config.STREAK_BONUS_PER_WIN * (d.WinStreak - 1))
+			addXP(player, math.floor(Config.XP.Win * bonus), d.WinStreak .. " WIN STREAK!")
+		end
+		XPGained:FireClient(player, 0, "+$" .. Config.CASH.Win .. " for the win!", false)
+		challengeProgress(player, "Wins", 1)
+		challengeProgress(player, "Games", 1)
+	elseif stat == "Losses" then
+		d.WinStreak = 0
+		d.Cash += Config.CASH.Loss
+		XPGained:FireClient(player, 0, "+$" .. Config.CASH.Loss .. " for playing", false)
+		challengeProgress(player, "Games", 1)
+	elseif stat == "Cash" then
+		d.Cash += amount
+	elseif stat:sub(1, 3) == "Ch_" then
+		challengeProgress(player, stat:sub(4), amount)
+		return
+	else
+		return
+	end
+	publish(player)
+end)
+
+-- CASH FROM PLAYING: $50 for every 30 minutes
+task.spawn(function()
+	while true do
+		task.wait(10)
+		for _, player in ipairs(Players:GetPlayers()) do
+			local d = data[player]
+			if d then
+				local before = d.PlaySeconds // Config.PLAYTIME_SECONDS
+				d.PlaySeconds += 10
+				if d.PlaySeconds // Config.PLAYTIME_SECONDS > before then
+					d.Cash += Config.PLAYTIME_CASH
+					XPGained:FireClient(player, 0, "+$" .. Config.PLAYTIME_CASH .. " for playing!", false)
+				end
+				publish(player)
+			end
+		end
+	end
+end)
+
+-- for testing in Studio only
+local testCash = ServerStorage:FindFirstChild("TestAddCash") or Instance.new("BindableEvent")
+testCash.Name = "TestAddCash"
+testCash.Parent = ServerStorage
+testCash.Event:Connect(function(player, n)
+	if game:GetService("RunService"):IsStudio() and data[player] then
+		data[player].Cash += n
+		publish(player)
+	end
+end)
+local testPass = ServerStorage:FindFirstChild("TestGivePass") or Instance.new("BindableEvent")
+testPass.Name = "TestGivePass"
+testPass.Parent = ServerStorage
+testPass.Event:Connect(function(player)
+	if game:GetService("RunService"):IsStudio() and data[player] then
+		hasPass[player] = true
+		claimPass(player)
+		publish(player)
+	end
+end)
+-- RANKED: RankedResult:Invoke(player, playlist, won, opponentAverageMMR) -> mmr change
+local rankedResult = ServerStorage:FindFirstChild("RankedResult") or Instance.new("BindableFunction")
+rankedResult.Name = "RankedResult"
+rankedResult.Parent = ServerStorage
+rankedResult.OnInvoke = function(player, playlist, won, oppMMR)
+	local d = data[player]
+	if not d or not Config.PLAYLIST_SIZE[playlist] then return 0 end
+	local r = d.Ranked[playlist]
+	if not r then
+		r = {mmr = Config.START_MMR, played = 0, wins = 0}
+		d.Ranked[playlist] = r
+	end
+	local placing = r.played < Config.PLACEMENT_MATCHES
+	local k = placing and Config.MMR_K_PLACEMENT or Config.MMR_K
+	local expected = 1 / (1 + 10 ^ (((oppMMR or r.mmr) - r.mmr) / 400))
+	local change = math.floor(k * ((won and 1 or 0) - expected) + 0.5)
+	if won and change < 1 then change = 1 end
+	if not won and change > -1 then change = -1 end
+	r.mmr = math.max(0, r.mmr + change)
+	r.played += 1
+	if won then r.wins += 1 end
+	publish(player)
+	return change
+end

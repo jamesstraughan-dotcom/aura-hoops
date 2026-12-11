@@ -1,0 +1,634 @@
+-- Aura Hoops: sounds, big moments (green, dunk, ankle breakers), daily reward popup,
+-- daily challenges tracker and win streak badge.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local HttpService = game:GetService("HttpService")
+local SoundService = game:GetService("SoundService")
+local Debris = game:GetService("Debris")
+
+local player = Players.LocalPlayer
+local Config = require(ReplicatedStorage:WaitForChild("HoopsConfig"))
+local remotes = ReplicatedStorage:WaitForChild("HoopsRemotes")
+local GameFx = remotes:WaitForChild("GameFx")
+local ShotResult = remotes:WaitForChild("ShotResult")
+local ball = workspace:WaitForChild("Basketball")
+
+local GOLD = Color3.fromRGB(255, 200, 40)
+local GREEN = Color3.fromRGB(60, 235, 100)
+local PURPLE = Color3.fromRGB(150, 60, 230)
+local PANEL = Color3.fromRGB(24, 18, 42)
+local WHITE = Color3.new(1, 1, 1)
+local SOFT = Color3.fromRGB(190, 180, 215)
+
+------------------------------------------------------------------
+-- SOUNDS (Audio API: AudioPlayer -> Wire -> AudioDeviceOutput)
+------------------------------------------------------------------
+local SOUND_IDS = {
+	swish = 9113343148, dribble = 9113329573, rim = 81912260477958, crowd = 9119562843,
+	cheer = 9120974378, whistle = 9118113825, buzzer = 9113085438, levelup = 85188102085028,
+	dunk = 18527842111, swish2 = 86727361356764,
+}
+local soundFolder = Instance.new("Folder")
+soundFolder.Name = "HoopsSounds"
+soundFolder.Parent = SoundService
+local output = Instance.new("AudioDeviceOutput")
+output.Parent = soundFolder
+
+local pools = {}
+local function makePlayer(id)
+	local a = Instance.new("AudioPlayer")
+	a.Asset = "rbxassetid://" .. id
+	a.Parent = soundFolder
+	local w = Instance.new("Wire")
+	w.SourceInstance = a
+	w.TargetInstance = output
+	w.Parent = a
+	return a
+end
+for name, id in pairs(SOUND_IDS) do
+	pools[name] = {makePlayer(id), makePlayer(id), makePlayer(id)}
+	pools[name].i = 0
+end
+local function play(name, volume, speed)
+	local pool = pools[name]
+	if not pool then return end
+	pool.i = pool.i % #pool + 1
+	local a = pool[pool.i]
+	a:Stop()
+	a.TimePosition = 0
+	a.Volume = volume or 1
+	a.PlaybackSpeed = speed or 1
+	a:Play()
+end
+
+-- arena crowd, always humming in the background
+local crowdLoop = makePlayer(SOUND_IDS.crowd)
+crowdLoop.Looping = true
+crowdLoop.Volume = 0.18
+crowdLoop:Play()
+
+-- dribbling: a bounce every time the ball hits the floor near you
+local lastBounce = 0
+RunService.Heartbeat:Connect(function()
+	local holderName = ball:GetAttribute("Holder")
+	if not holderName then return end
+	local cam = workspace.CurrentCamera
+	local d = (ball.Position - cam.CFrame.Position).Magnitude
+	if d > 70 then return end
+	-- the ball is near the floor at the bottom of each bounce
+	local floorish = ball.Position.Y < 1.6
+	if floorish and os.clock() - lastBounce > 0.25 then
+		lastBounce = os.clock()
+		play("dribble", math.clamp(1 - d / 70, 0.1, 0.8), 0.95 + math.random() * 0.1)
+	end
+end)
+
+------------------------------------------------------------------
+-- SCREEN
+------------------------------------------------------------------
+local gui = Instance.new("ScreenGui")
+gui.Name = "FxHUD"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 30
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local function corner(o, r) local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, r or 8) c.Parent = o end
+local function label(parent, props)
+	local t = Instance.new("TextLabel")
+	t.BackgroundTransparency = 1
+	t.Font = Enum.Font.GothamBlack
+	t.TextScaled = true
+	t.TextColor3 = WHITE
+	for k, v in pairs(props) do t[k] = v end
+	t.Parent = parent
+	return t
+end
+
+-- edge glow flash
+local flash = Instance.new("Frame")
+flash.Size = UDim2.new(1, 0, 1, 0)
+flash.BackgroundTransparency = 1
+flash.BorderSizePixel = 0
+flash.Parent = gui
+local flashStroke = Instance.new("UIStroke")
+flashStroke.Thickness = 40
+flashStroke.Transparency = 1
+flashStroke.Color = GREEN
+flashStroke.Parent = flash
+
+local function edgeFlash(color)
+	flashStroke.Color = color
+	flashStroke.Transparency = 0.15
+	TweenService:Create(flashStroke, TweenInfo.new(0.7, Enum.EasingStyle.Quad), {Transparency = 1}):Play()
+end
+
+-- big centre word ("GREEN!", "POSTERIZED!")
+local big = label(gui, {Size = UDim2.new(0, 360, 0, 56), Position = UDim2.new(0.5, 0, 0.6, 0), AnchorPoint = Vector2.new(0.5, 0.5),
+	Text = "", TextTransparency = 1, TextStrokeTransparency = 1, TextStrokeColor3 = Color3.new(0, 0, 0)})
+local bigScale = Instance.new("UIScale")
+bigScale.Parent = big
+local bigId = 0
+local function bigText(text, color, sub)
+	bigId += 1
+	local id = bigId
+	big.Text = text
+	big.TextColor3 = color
+	big.TextTransparency = 0
+	big.TextStrokeTransparency = 0
+	big.Rotation = math.random(-6, 6)
+	bigScale.Scale = 1.35
+	TweenService:Create(bigScale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = 1}):Play()
+	task.delay(1.3, function()
+		if id ~= bigId then return end
+		TweenService:Create(big, TweenInfo.new(0.4), {TextTransparency = 1, TextStrokeTransparency = 1}):Play()
+	end)
+end
+
+-- feed of what happened (top centre, under the score)
+local feed = Instance.new("Frame")
+feed.Size = UDim2.new(0, 420, 0, 110)
+feed.Position = UDim2.new(0, 15, 0, 390)
+feed.BackgroundTransparency = 1
+feed.Parent = gui
+local feedLayout = Instance.new("UIListLayout")
+feedLayout.SortOrder = Enum.SortOrder.LayoutOrder
+feedLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+feedLayout.Padding = UDim.new(0, 4)
+feedLayout.Parent = feed
+local feedN = 0
+local function feedLine(text, color)
+	feedN += 1
+	local t = label(feed, {Size = UDim2.new(1, 0, 0, 22), TextXAlignment = Enum.TextXAlignment.Left, Text = text, TextColor3 = color or WHITE, TextStrokeTransparency = 0.3, LayoutOrder = feedN})
+	task.delay(3.5, function()
+		TweenService:Create(t, TweenInfo.new(0.4), {TextTransparency = 1, TextStrokeTransparency = 1}):Play()
+		task.wait(0.45)
+		t:Destroy()
+	end)
+end
+
+-- camera shake
+local shakeUntil, shakePower = 0, 0
+local function shake(power, time)
+	shakePower = power
+	shakeUntil = os.clock() + time
+end
+RunService:BindToRenderStep("HoopsShake", Enum.RenderPriority.Camera.Value + 1, function()
+	if os.clock() < shakeUntil then
+		local left = (shakeUntil - os.clock())
+		local p = shakePower * math.min(1, left * 3)
+		local cam = workspace.CurrentCamera
+		cam.CFrame = cam.CFrame * CFrame.Angles(math.rad((math.random() - 0.5) * p), math.rad((math.random() - 0.5) * p), 0)
+	end
+end)
+
+-- sparks at the rim
+local function burst(pos, color, amount)
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.Transparency = 1
+	p.Size = Vector3.new(1, 1, 1)
+	p.Position = pos
+	p.Parent = workspace
+	local e = Instance.new("ParticleEmitter")
+	e.Color = ColorSequence.new(color, WHITE)
+	e.LightEmission = 1
+	e.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.6), NumberSequenceKeypoint.new(1, 0)})
+	e.Lifetime = NumberRange.new(0.5, 1)
+	e.Speed = NumberRange.new(10, 22)
+	e.SpreadAngle = Vector2.new(180, 180)
+	e.Acceleration = Vector3.new(0, -25, 0)
+	e.Rate = 0
+	e.Parent = p
+	e:Emit(amount or 60)
+	local light = Instance.new("PointLight")
+	light.Color = color
+	light.Brightness = 6
+	light.Range = 18
+	light.Parent = p
+	TweenService:Create(light, TweenInfo.new(0.8), {Brightness = 0}):Play()
+	Debris:AddItem(p, 1.5)
+end
+
+local function shortName(name)
+	if not name then return "Someone" end
+	local p = Players:FindFirstChild(name)
+	return p and p.DisplayName or name
+end
+
+------------------------------------------------------------------
+-- FREE LEVEL REWARD UNLOCKED popup
+------------------------------------------------------------------
+local unlockFrame = Instance.new("Frame")
+unlockFrame.Size = UDim2.new(0, 300, 0, 78)
+unlockFrame.Position = UDim2.new(0.5, 0, 0, 185)
+unlockFrame.AnchorPoint = Vector2.new(0.5, 0)
+unlockFrame.BackgroundColor3 = PANEL
+unlockFrame.Visible = false
+unlockFrame.ZIndex = 40
+unlockFrame.Parent = gui
+corner(unlockFrame, 16)
+local unlockStroke = Instance.new("UIStroke")
+unlockStroke.Thickness = 2
+unlockStroke.Color = Color3.fromRGB(80, 210, 255)
+unlockStroke.Parent = unlockFrame
+local unlockScale = Instance.new("UIScale")
+unlockScale.Parent = unlockFrame
+local unlockTitle = label(unlockFrame, {Size = UDim2.new(1, -84, 0, 18), Position = UDim2.new(0, 74, 0, 8), TextXAlignment = Enum.TextXAlignment.Left, Text = "NEW ITEM UNLOCKED!", TextColor3 = Color3.fromRGB(80, 210, 255), ZIndex = 41})
+local unlockSwatch = Instance.new("Frame")
+unlockSwatch.Size = UDim2.new(0, 52, 0, 52)
+unlockSwatch.Position = UDim2.new(0, 12, 0, 13)
+unlockSwatch.ZIndex = 41
+unlockSwatch.Parent = unlockFrame
+corner(unlockSwatch, 26)
+local swatchStroke = Instance.new("UIStroke")
+swatchStroke.Thickness = 4
+swatchStroke.Parent = unlockSwatch
+local unlockName = label(unlockFrame, {Size = UDim2.new(1, -84, 0, 24), Position = UDim2.new(0, 74, 0, 27), TextXAlignment = Enum.TextXAlignment.Left, Text = "", ZIndex = 41})
+local unlockSub = label(unlockFrame, {Size = UDim2.new(1, -84, 0, 16), Position = UDim2.new(0, 74, 0, 53), Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = SOFT, Text = "", ZIndex = 41})
+local unlockId = 0
+local function showUnlock(data)
+	local item = Config.ITEM_BY_ID[data.id]
+	if not item then return end
+	unlockId += 1
+	local id = unlockId
+	unlockName.Text = string.upper(item.name)
+	unlockSub.Text = "Level " .. tostring(data.level) .. " reward - now wearing"
+	unlockSwatch.BackgroundColor3 = item.a or GOLD
+	swatchStroke.Color = item.b or item.c or WHITE
+	play("levelup", 1)
+	unlockFrame.Visible = true
+	unlockScale.Scale = 0.6
+	TweenService:Create(unlockScale, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = 1}):Play()
+	task.delay(2.5, function()
+		if id == unlockId then unlockFrame.Visible = false end
+	end)
+end
+
+------------------------------------------------------------------
+-- MVP SCREEN after a match: the team lined up, the MVP in the middle
+------------------------------------------------------------------
+local function mvpScore(e) return (e.pts or 0) + 1.5 * (e.ast or 0) + 1.5 * (e.stl or 0) end
+
+local function cleanClone(model)
+	local was = model.Archivable
+	model.Archivable = true
+	local ok, c = pcall(function() return model:Clone() end)
+	model.Archivable = was
+	if not ok or not c then return nil end
+	for _, d in ipairs(c:GetDescendants()) do
+		if d:IsA("LuaSourceContainer") or d:IsA("BillboardGui") or d:IsA("ForceField") or d:IsA("Sound") or d:IsA("AudioPlayer") then
+			d:Destroy()
+		elseif d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+		end
+	end
+	local hum = c:FindFirstChildOfClass("Humanoid")
+	if hum then hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None end
+	-- the basketball may be welded to whoever had it
+	for _, d in ipairs(c:GetDescendants()) do
+		if d:IsA("BasePart") and d.Name == "Basketball" then d:Destroy() end
+	end
+	return c
+end
+
+local mvpGui = Instance.new("Frame")
+mvpGui.Size = UDim2.new(1, 0, 1, 0)
+mvpGui.BackgroundColor3 = Color3.fromRGB(10, 6, 20)
+mvpGui.BackgroundTransparency = 0.08
+mvpGui.Visible = false
+mvpGui.ZIndex = 50
+mvpGui.Parent = gui
+
+local function showMvp(result)
+	for _, c in ipairs(mvpGui:GetChildren()) do c:Destroy() end
+	local okJson, list = pcall(function() return HttpService:JSONDecode(ReplicatedStorage:GetAttribute("BoxScore") or "[]") end)
+	if not okJson then list = {} end
+	local byName = {}
+	for _, e in ipairs(list) do byName[e.name] = e end
+	local winnerTeam = result.tie and nil or (result.won and result.team or (result.team == "Purple" and "Gold" or "Purple"))
+
+	-- everyone on the court, with their stats (0s if they did nothing)
+	local roster = {}
+	for _, a in ipairs(game:GetService("CollectionService"):GetTagged("HoopsActor")) do
+		local team = a:GetAttribute("Team")
+		local p = Players:GetPlayerFromCharacter(a)
+		if not team and p and p.Team then team = p.Team.Name end
+		if team and (winnerTeam == nil or team == winnerTeam) and a:FindFirstChild("HumanoidRootPart") then
+			local e = byName[a.Name] or {name = a.Name, pts = 0, ast = 0, stl = 0}
+			table.insert(roster, {model = a, e = e, team = team, display = p and p.DisplayName or a.Name})
+		end
+	end
+	table.sort(roster, function(x, y) return mvpScore(x.e) > mvpScore(y.e) end)
+	while #roster > 6 do table.remove(roster) end
+	if #roster == 0 then return end
+
+	-- MVP in the middle, then the rest alternate left and right
+	local order = {}
+	local n = #roster
+	local mid = math.ceil(n / 2)
+	order[mid] = roster[1]
+	local left, right = mid - 1, mid + 1
+	for i = 2, n do
+		if (i % 2 == 0 and right <= n) or left < 1 then order[right] = roster[i] right += 1
+		else order[left] = roster[i] left -= 1 end
+	end
+
+	label(mvpGui, {Size = UDim2.new(0, 600, 0, 64), Position = UDim2.new(0.5, -300, 0, 40), Text = "MATCH MVP", TextColor3 = GOLD, ZIndex = 51})
+	local teamColor = winnerTeam == "Gold" and GOLD or (winnerTeam == "Purple" and PURPLE or SOFT)
+	label(mvpGui, {Size = UDim2.new(0, 600, 0, 30), Position = UDim2.new(0.5, -300, 0, 106), Font = Enum.Font.GothamBold, TextColor3 = teamColor,
+		Text = (winnerTeam and (string.upper(winnerTeam) .. " WINS  ") or "TIE GAME  ") .. result.purple .. " - " .. result.gold, ZIndex = 51})
+
+	local VW, VH = 960, 400
+	local vp = Instance.new("ViewportFrame")
+	vp.Size = UDim2.new(0, VW, 0, VH)
+	vp.Position = UDim2.new(0.5, -VW / 2, 0, 140)
+	vp.BackgroundTransparency = 1
+	vp.Ambient = Color3.fromRGB(170, 160, 190)
+	vp.LightColor = Color3.fromRGB(255, 240, 220)
+	vp.LightDirection = Vector3.new(-0.4, -1, -0.6)
+	vp.ZIndex = 51
+	vp.Parent = mvpGui
+	local world = Instance.new("WorldModel")
+	world.Parent = vp
+	local cam = Instance.new("Camera")
+	cam.FieldOfView = 38
+	cam.Parent = vp
+	vp.CurrentCamera = cam
+	local camPos = Vector3.new(0, 3.2, 19)
+	cam.CFrame = CFrame.lookAt(camPos, Vector3.new(0, 2.6, 0))
+
+	-- floor and a gold spotlight disc for the MVP
+	local floor = Instance.new("Part")
+	floor.Anchored = true
+	floor.Size = Vector3.new(60, 1, 20)
+	floor.CFrame = CFrame.new(0, -0.5, 0)
+	floor.Color = Color3.fromRGB(196, 140, 80)
+	floor.Material = Enum.Material.WoodPlanks
+	floor.Parent = world
+	local spot = Instance.new("Part")
+	spot.Shape = Enum.PartType.Cylinder
+	spot.Anchored = true
+	spot.Size = Vector3.new(0.12, 5, 5)
+	spot.Material = Enum.Material.Neon
+	spot.Color = GOLD
+	spot.Parent = world
+
+	local SPACING = 4.2
+	local vfov = math.rad(cam.FieldOfView)
+	local hTan = math.tan(vfov / 2) * (VW / VH)
+	for i = 1, n do
+		local entry = order[i]
+		if entry then
+			local x = (i - (n + 1) / 2) * SPACING
+			local isMvp = entry == roster[1]
+			local z = isMvp and 2 or 0
+			local c = cleanClone(entry.model)
+			if c then
+				c.Parent = world
+				if isMvp then pcall(function() c:ScaleTo(1.15) end) end
+				local _, size = c:GetBoundingBox()
+				local y = size.Y / 2
+				c:PivotTo(CFrame.lookAt(Vector3.new(x, y, z), Vector3.new(camPos.X, y, camPos.Z)))
+				-- stand them on the floor whatever their height
+				local cf, sz = c:GetBoundingBox()
+				c:PivotTo(c:GetPivot() + Vector3.new(0, -(cf.Position.Y - sz.Y / 2), 0))
+			end
+			if isMvp then spot.CFrame = CFrame.new(x, 0.06, z) * CFrame.Angles(0, 0, math.rad(90)) end
+			-- where this slot lands on screen (simple perspective maths)
+			local depth = camPos.Z - z
+			local sx = 0.5 + (x / (depth * hTan)) / 2
+			local card = Instance.new("Frame")
+			card.Size = UDim2.new(0, 140, 0, isMvp and 92 or 70)
+			card.AnchorPoint = Vector2.new(0.5, 0)
+			card.Position = UDim2.new(0.5, (sx - 0.5) * VW, 0, 140 + VH + 6)
+			card.BackgroundColor3 = isMvp and Color3.fromRGB(60, 45, 10) or PANEL
+			card.ZIndex = 52
+			card.Parent = mvpGui
+			corner(card, 10)
+			local st = Instance.new("UIStroke")
+			st.Color = isMvp and GOLD or (entry.team == "Gold" and GOLD or PURPLE)
+			st.Thickness = isMvp and 3 or 1.5
+			st.Parent = card
+			local isMe = entry.model == player.Character
+			label(card, {Size = UDim2.new(1, -10, 0, 24), Position = UDim2.new(0, 5, 0, 6), Text = entry.display, TextColor3 = isMe and Color3.fromRGB(90, 230, 120) or WHITE, ZIndex = 53})
+			label(card, {Size = UDim2.new(1, -10, 0, 18), Position = UDim2.new(0, 5, 0, 34), Font = Enum.Font.GothamBold, TextColor3 = SOFT, ZIndex = 53,
+				Text = (entry.e.pts or 0) .. " PTS  " .. (entry.e.ast or 0) .. " AST  " .. (entry.e.stl or 0) .. " STL"})
+			if isMvp then
+				label(card, {Size = UDim2.new(1, -10, 0, 26), Position = UDim2.new(0, 5, 0, 58), Text = "MVP", TextColor3 = GOLD, ZIndex = 53})
+				label(mvpGui, {Size = UDim2.new(0, 220, 0, 34), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, (sx - 0.5) * VW, 0, 140), Text = "👑 " .. entry.display, TextColor3 = GOLD, ZIndex = 53})
+			end
+		end
+	end
+
+	play("cheer", 0.9)
+	edgeFlash(GOLD)
+	mvpGui.Visible = true
+	mvpGui.BackgroundTransparency = 1
+	TweenService:Create(mvpGui, TweenInfo.new(0.4), {BackgroundTransparency = 0.08}):Play()
+	task.delay(6.3, function() mvpGui.Visible = false end)
+end
+remotes:WaitForChild("MatchResult").OnClientEvent:Connect(function(result)
+	local ok, err = pcall(showMvp, result)
+	if not ok then warn("MVP screen: " .. tostring(err)) end
+end)
+
+------------------------------------------------------------------
+-- GAME EVENTS
+------------------------------------------------------------------
+ShotResult.OnClientEvent:Connect(function(grade)
+	if grade == "GREEN!" then
+		edgeFlash(GREEN)
+		play("swish2", 0.6, 1.2)
+	end
+end)
+
+GameFx.OnClientEvent:Connect(function(kind, data)
+	data = data or {}
+	local me = data.name == player.Name
+	if kind == "score" then
+		play("swish", 1)
+		local big3 = data.pts == 3
+		if data.kind == "dunk" then
+			play("dunk", 1)
+			play("cheer", 1, 1.05)
+			if data.pos then burst(data.pos, GOLD, 90) end
+			shake(me and 4 or 1.5, 0.5)
+			if me then bigText("POSTERIZED!", GOLD) edgeFlash(GOLD) end
+			feedLine(shortName(data.name) .. " threw it DOWN!", GOLD)
+		elseif data.kind == "green" then
+			play("cheer", big3 and 1 or 0.7)
+			if data.pos then burst(data.pos, GREEN, 70) end
+			if me then
+				shake(2.2, 0.35)
+				bigText(big3 and "GREEN THREE!" or "GREEN!", GREEN)
+			end
+			feedLine(shortName(data.name) .. " hit a GREEN" .. (big3 and " THREE" or "") .. "!", GREEN)
+		else
+			play("cheer", big3 and 0.8 or 0.4)
+			if big3 then feedLine(shortName(data.name) .. " drilled a THREE!", GOLD) end
+		end
+	elseif kind == "rim" then
+		play("rim", 0.9, 0.9 + math.random() * 0.2)
+	elseif kind == "dunkStart" then
+		if me then shake(1, 0.3) end
+	elseif kind == "steal" then
+		play("cheer", 0.35, 1.2)
+		feedLine(shortName(data.name) .. " " .. string.lower(data.kind or "stole it!"), Color3.fromRGB(255, 120, 90))
+		if me then bigText(data.kind or "STOLEN!", Color3.fromRGB(255, 120, 90)) end
+	elseif kind == "crossover" then
+		-- quick squeak-ish dribble
+		play("dribble", 0.8, 1.3)
+	elseif kind == "ankles" then
+		play("cheer", 1, 1.15)
+		feedLine(shortName(data.name) .. " BROKE " .. shortName(data.victim) .. "'s ANKLES!", GOLD)
+		if me then bigText("ANKLES BROKEN!", GOLD) shake(2, 0.35) edgeFlash(GOLD) end
+		if data.victim == player.Name then bigText("GOT COOKED!", Color3.fromRGB(255, 90, 90)) end
+	elseif kind == "whistle" then
+		play("whistle", 0.7)
+	elseif kind == "buzzer" then
+		play("buzzer", 0.8)
+		play("cheer", 0.8)
+	elseif kind == "challenge" then
+		play("levelup", 0.8)
+		bigText("CHALLENGE COMPLETE!", GOLD)
+		feedLine(data.text .. "  +$" .. data.cash .. "  +" .. data.xp .. " XP", GOLD)
+	elseif kind == "daily" then
+		showDaily(data)
+	elseif kind == "unlock" then
+		showUnlock(data)
+	end
+end)
+
+-- level-up sound
+local lastLevel = player:GetAttribute("Level")
+player:GetAttributeChangedSignal("Level"):Connect(function()
+	local lvl = player:GetAttribute("Level")
+	if lastLevel and lvl and lvl > lastLevel then
+		play("levelup", 0.9)
+		edgeFlash(PURPLE)
+	end
+	lastLevel = lvl
+end)
+
+------------------------------------------------------------------
+-- DAILY REWARD POPUP
+------------------------------------------------------------------
+local daily = Instance.new("Frame")
+daily.Size = UDim2.new(0, 640, 0, 300)
+daily.Position = UDim2.new(0.5, -320, 0.5, -150)
+daily.BackgroundColor3 = PANEL
+daily.Visible = false
+daily.ZIndex = 5
+daily.Parent = gui
+corner(daily, 16)
+local dStroke = Instance.new("UIStroke") dStroke.Color = GOLD dStroke.Thickness = 3 dStroke.Parent = daily
+local dTitle = label(daily, {Size = UDim2.new(1, -40, 0, 50), Position = UDim2.new(0, 20, 0, 14), Text = "DAILY REWARD", TextColor3 = GOLD, ZIndex = 6})
+local dSub = label(daily, {Size = UDim2.new(1, -40, 0, 24), Position = UDim2.new(0, 20, 0, 66), Font = Enum.Font.Gotham, TextColor3 = SOFT, Text = "", ZIndex = 6})
+local dRow = Instance.new("Frame")
+dRow.Size = UDim2.new(1, -40, 0, 110)
+dRow.Position = UDim2.new(0, 20, 0, 104)
+dRow.BackgroundTransparency = 1
+dRow.ZIndex = 6
+dRow.Parent = daily
+local dClose = Instance.new("TextButton")
+dClose.Size = UDim2.new(0, 200, 0, 48)
+dClose.Position = UDim2.new(0.5, -100, 1, -64)
+dClose.BackgroundColor3 = Color3.fromRGB(0, 160, 95)
+dClose.Font = Enum.Font.GothamBlack
+dClose.TextScaled = true
+dClose.TextColor3 = WHITE
+dClose.Text = "LET'S GO!"
+dClose.ZIndex = 6
+dClose.Parent = daily
+corner(dClose, 10)
+dClose.MouseButton1Click:Connect(function() daily.Visible = false end)
+
+function showDaily(data)
+	for _, c in ipairs(dRow:GetChildren()) do c:Destroy() end
+	dTitle.Text = "DAILY REWARD - DAY " .. data.day
+	dSub.Text = "+$" .. data.cash .. "!  Play every day in a row for bigger rewards. Day 7 = $" .. data.rewards[#data.rewards]
+	local n = #data.rewards
+	for i, cash in ipairs(data.rewards) do
+		local box = Instance.new("Frame")
+		box.Size = UDim2.new(1 / n, -8, 1, 0)
+		box.Position = UDim2.new((i - 1) / n, 4, 0, 0)
+		box.BackgroundColor3 = i < data.day and Color3.fromRGB(40, 90, 60) or (i == data.day and GOLD or Color3.fromRGB(45, 35, 70))
+		box.ZIndex = 7
+		box.Parent = dRow
+		corner(box, 10)
+		label(box, {Size = UDim2.new(1, -8, 0.35, 0), Position = UDim2.new(0, 4, 0.08, 0), Text = "DAY " .. i, ZIndex = 8,
+			TextColor3 = i == data.day and PANEL or WHITE})
+		label(box, {Size = UDim2.new(1, -8, 0.35, 0), Position = UDim2.new(0, 4, 0.52, 0), Text = (i < data.day and "OK" or ("$" .. cash)), ZIndex = 8,
+			TextColor3 = i == data.day and PANEL or (i < data.day and GREEN or GOLD)})
+	end
+	daily.Visible = true
+	play("levelup", 0.9)
+end
+
+------------------------------------------------------------------
+-- DAILY CHALLENGES TRACKER + WIN STREAK (right side)
+------------------------------------------------------------------
+local tracker = Instance.new("Frame")
+tracker.Size = UDim2.new(0, 250, 0, 168)
+tracker.Position = UDim2.new(1, -262, 0, 116)
+tracker.BackgroundColor3 = PANEL
+tracker.BackgroundTransparency = 0.15
+tracker.Parent = gui
+corner(tracker, 10)
+local tStroke = Instance.new("UIStroke") tStroke.Color = PURPLE tStroke.Thickness = 2 tStroke.Parent = tracker
+label(tracker, {Size = UDim2.new(1, -20, 0, 20), Position = UDim2.new(0, 10, 0, 6), Text = "DAILY CHALLENGES", TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Left})
+local rows = Instance.new("Frame")
+rows.Size = UDim2.new(1, -20, 1, -34)
+rows.Position = UDim2.new(0, 10, 0, 30)
+rows.BackgroundTransparency = 1
+rows.Parent = tracker
+
+local streak = label(gui, {Size = UDim2.new(0, 250, 0, 26), Position = UDim2.new(1, -262, 0, 288), Text = "", TextColor3 = Color3.fromRGB(255, 130, 40), TextStrokeTransparency = 0.3})
+
+local function renderChallenges()
+	for _, c in ipairs(rows:GetChildren()) do c:Destroy() end
+	local ok, list = pcall(function() return HttpService:JSONDecode(player:GetAttribute("Challenges") or "[]") end)
+	if not ok then list = {} end
+	for i, c in ipairs(list) do
+		local y = (i - 1) * 44
+		label(rows, {Size = UDim2.new(1, -50, 0, 18), Position = UDim2.new(0, 0, 0, y), Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left,
+			Text = c.text, TextColor3 = c.done and GREEN or WHITE})
+		label(rows, {Size = UDim2.new(0, 50, 0, 18), Position = UDim2.new(1, -50, 0, y), Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Right,
+			Text = c.done and "DONE" or (c.progress .. "/" .. c.goal), TextColor3 = c.done and GREEN or SOFT})
+		local bar = Instance.new("Frame")
+		bar.Size = UDim2.new(1, 0, 0, 8)
+		bar.Position = UDim2.new(0, 0, 0, y + 22)
+		bar.BackgroundColor3 = Color3.fromRGB(60, 50, 80)
+		bar.Parent = rows
+		corner(bar, 4)
+		local fill = Instance.new("Frame")
+		fill.Size = UDim2.new(math.clamp(c.progress / c.goal, 0, 1), 0, 1, 0)
+		fill.BackgroundColor3 = c.done and GREEN or PURPLE
+		fill.Parent = bar
+		corner(fill, 4)
+	end
+	tracker.Visible = #list > 0
+end
+local function renderStreak()
+	local s = player:GetAttribute("WinStreak") or 0
+	streak.Text = s >= 2 and (s .. " WIN STREAK - BONUS XP!") or ""
+end
+player:GetAttributeChangedSignal("Challenges"):Connect(renderChallenges)
+player:GetAttributeChangedSignal("WinStreak"):Connect(renderStreak)
+renderChallenges()
+renderStreak()
+
+-- in the main menu the tracker sits lower so it doesn't cover the menu panels
+local function place()
+	local inMenu = player:GetAttribute("InMenu") == true
+	tracker.Position = inMenu and UDim2.new(1, -262, 1, -190) or UDim2.new(1, -262, 0, 116)
+	streak.Position = inMenu and UDim2.new(1, -262, 1, -218) or UDim2.new(1, -262, 0, 288)
+end
+player:GetAttributeChangedSignal("InMenu"):Connect(place)
+place()
