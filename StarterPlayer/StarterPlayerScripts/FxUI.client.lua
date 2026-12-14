@@ -698,13 +698,21 @@ local WINDOWS = {
 	{"MenuHUD", "MenuPanel"}, {"MenuHUD", "Results"}, {"ShopHUD", "ShopWindow"}, {"ShopHUD", "PassWindow"},
 	{"ProgressionHUD", "PerksWindow"}, {"TutorialHUD", "Card"}, {"FxHUD", "DailyPopup"},
 }
+-- really on screen: the window AND every frame above it are visible
+local function shown(f)
+	while f and f:IsA("GuiObject") do
+		if not f.Visible then return false end
+		f = f.Parent
+	end
+	return true
+end
 local function windowOpen()
 	local pg = player:FindFirstChild("PlayerGui")
 	if not pg then return false end
 	for _, w in ipairs(WINDOWS) do
 		local g = pg:FindFirstChild(w[1])
 		local f = g and g:FindFirstChild(w[2], true)
-		if f and f:IsA("GuiObject") and f.Visible and (not g:IsA("ScreenGui") or g.Enabled) then return true end
+		if f and f:IsA("GuiObject") and shown(f) and (not g:IsA("ScreenGui") or g.Enabled) then return true end
 	end
 	return false
 end
