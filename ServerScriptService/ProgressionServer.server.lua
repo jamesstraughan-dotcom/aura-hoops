@@ -536,6 +536,9 @@ local function inviteReward(player)
 	local fromId = ok and join and tonumber(join.ReferredByPlayerId) or 0
 	if fromId == 0 or fromId == player.UserId then return end
 	local inviter = Players:GetPlayerByUserId(fromId)
+	-- your friend may have only just joined too: give their save a moment to load
+	local t = 0
+	while inviter and inviter.Parent and not loaded[inviter] and t < 30 do task.wait(0.5) t += 0.5 end
 	local d, di = data[player], inviter and data[inviter]
 	if not d or not di or not loaded[player] or not loaded[inviter] then return end
 	di.Referred = di.Referred or {}
