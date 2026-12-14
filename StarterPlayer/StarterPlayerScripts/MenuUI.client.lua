@@ -500,6 +500,9 @@ LobbyUpdate.OnClientEvent:Connect(function(msg)
 		resultsDismissed = true -- don't let the delayed results pop back up over the menu
 		task.delay(1.5, function() results.Visible = false end)
 	elseif msg.type == "queueCount" then
+		-- a late count for a search that already ended (or a different one) is ignored
+		local q = party and party.queue
+		if not q or q.mode ~= msg.mode then return end
 		local n = math.max(1, msg.count or 1)
 		queueCount = n .. " player" .. (n == 1 and "" or "s") .. " searching"
 		if msg.mode == "Ranked" and n <= 1 then queueCount ..= "  |  quiet right now, try Unranked" end
