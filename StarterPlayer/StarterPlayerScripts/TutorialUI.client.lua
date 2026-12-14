@@ -68,7 +68,7 @@ local yesB = button(card, {Size = UDim2.new(0.5, -30, 0, 52), Position = UDim2.n
 local noB = button(card, {Size = UDim2.new(0.5, -30, 0, 52), Position = UDim2.new(0.5, 10, 1, -70), BackgroundColor3 = Color3.fromRGB(70, 60, 95), Text = ""})
 
 local banner = make("Frame", {Name = "Banner", Size = UDim2.new(0, 620, 0, 86), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 100), BackgroundColor3 = PANEL, BackgroundTransparency = 0.1, Visible = false}, gui)
-Config.fitToScreen(banner, 640, 86)
+Config.fitToScreen(banner, 620, 86)
 corner(banner, 12)
 make("UIStroke", {Color = PURPLE, Thickness = 2}, banner)
 local stepNum = make("TextLabel", {Size = UDim2.new(0, 120, 0, 20), Position = UDim2.new(0, 14, 0, 8), BackgroundTransparency = 1, Font = Enum.Font.GothamBlack, TextScaled = true, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = GOLD, Text = ""}, banner)
@@ -127,10 +127,10 @@ local function goTo(i)
 	stepNum.Text = "STEP " .. i .. " / " .. #steps
 	stepText.Text = step.text()
 	banner.Visible = true
-	step.watch(function()
+	step.watch(function(message)
 		if running and stepIndex == i then
-			stepText.Text = "Nice!"
-			task.delay(0.8, function() if running and stepIndex == i then goTo(i + 1) end end)
+			stepText.Text = message or "Nice!"
+			task.delay(message and 1.8 or 0.8, function() if running and stepIndex == i then goTo(i + 1) end end)
 		end
 	end)
 end
@@ -175,8 +175,7 @@ steps = {
 				if grade ~= "DUNK!" and grade ~= "Rimmed out!" then
 					tries += 1
 					if tries >= 4 then
-						stepText.Text = "Close! You'll get it. Let's move on."
-						done()
+						done("Close! You'll get it. Let's move on.")
 					else
 						stepText.Text = grade .. "! Try again: let go in the green. (" .. tries .. "/4)"
 					end

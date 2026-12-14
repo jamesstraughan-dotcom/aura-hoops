@@ -262,7 +262,8 @@ local function runQueuedMatch(info, isLocal)
 				award:Fire(player, Config.XP.Loss, winner and "Game played" or "Tie game")
 				addStat(player, "Losses", 1)
 			end
-			if mode == "Ranked" and winner and rankedResult and not afk[player] then
+			-- going AFK can't dodge a ranked loss, but an AFK player never gains rank
+			if mode == "Ranked" and winner and rankedResult and not (afk[player] and won) then
 				local other = teamName == "Purple" and "Gold" or "Purple"
 				changes[player] = rankedResult:Invoke(player, playlist, won, avg[other])
 			end

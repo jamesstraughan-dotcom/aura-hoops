@@ -320,7 +320,10 @@ local function showMvp(result)
 	if not okJson then list = {} end
 	local byName = {}
 	for _, e in ipairs(list) do byName[e.name] = e end
-	local winnerTeam = result.tie and nil or (result.won and result.team or (result.team == "Purple" and "Gold" or "Purple"))
+	local winnerTeam = nil -- stays nil on a tie, so both teams can line up
+	if not result.tie then
+		winnerTeam = result.won and result.team or (result.team == "Purple" and "Gold" or "Purple")
+	end
 
 	-- everyone on the court, with their stats (0s if they did nothing).
 	-- Both teams line up when they fit (up to 3v3); bigger games show the winners.
