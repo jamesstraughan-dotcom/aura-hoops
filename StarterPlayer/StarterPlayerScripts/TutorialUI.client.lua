@@ -119,8 +119,10 @@ local function finish(completed)
 		"KEEP PRACTISING", nil)
 end
 
+local stepDone = false -- true between finishing a step and the next one starting
 local function goTo(i)
 	clearStep()
+	stepDone = false
 	stepIndex = i
 	local step = steps[i]
 	if not step then finish(true) return end
@@ -128,7 +130,8 @@ local function goTo(i)
 	stepText.Text = step.text()
 	banner.Visible = true
 	step.watch(function(message)
-		if running and stepIndex == i then
+		if running and stepIndex == i and not stepDone then
+			stepDone = true
 			stepText.Text = message or "Nice!"
 			task.delay(message and 1.8 or 0.8, function() if running and stepIndex == i then goTo(i + 1) end end)
 		end
@@ -171,6 +174,7 @@ steps = {
 		watch = function(done)
 			local tries = 0
 			table.insert(stepConn, ShotResult.OnClientEvent:Connect(function(grade)
+				if stepDone then return end
 				if grade == "GREEN!" then done() return end
 				if grade ~= "DUNK!" and grade ~= "Rimmed out!" and grade ~= "BLOCKED!" then
 					tries += 1
@@ -201,7 +205,7 @@ local function start()
 			running = true
 			LobbyAction:FireServer({action = "freeplay"})
 			task.wait(0.6)
-			goTo(1)
+			if running then goTo(1) end
 		end,
 		"SKIP", function()
 			-- skipping marks it as seen so it won't pop up again; the reward is still there from HOW TO PLAY

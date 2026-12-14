@@ -563,7 +563,7 @@ RunService.RenderStepped:Connect(function(dt)
 end)
 
 player.AttributeChanged:Connect(function(name)
-	if name:sub(1, 4) == "MMR_" or name:sub(1, 7) == "Played_" or name == "Level" then refreshPanel() end
+	if name:sub(1, 4) == "MMR_" or name:sub(1, 7) == "Played_" or name:sub(1, 9) == "RankWins_" or name == "Level" then refreshPanel() end
 end)
 
 task.wait(1)
