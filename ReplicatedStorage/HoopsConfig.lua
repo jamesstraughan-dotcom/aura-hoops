@@ -1,5 +1,7 @@
 -- Aura Hoops: shared settings for levels, perks, rebirth and the shop.
 -- Used by the server (ProgressionServer, BallServer) and by the player scripts.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
 local Config = {}
 
 Config.MAX_LEVEL = 80
@@ -26,6 +28,8 @@ Config.XP = {
 	PassCompleted = 3,    -- a pass your teammate caught
 	Steal = 10,
 	Interception = 10,
+	Block = 15,
+	Tutorial = 100,       -- finishing the how-to-play training (once)
 	Win = 150,
 	Loss = 40,            -- you still get something for playing the game
 }
@@ -84,6 +88,25 @@ Config.ITEMS = {
 	{id = "ShoeNeon",   cat = "Shoes", name = "Neon Kicks", source = "Pass", a = rgb(60,255,120), b = rgb(25,25,30), neon = true},
 	{id = "ShoeLava",   cat = "Shoes", name = "Lava Kicks", source = "Pass", a = rgb(255,90,0), b = rgb(30,10,5), neon = true},
 	{id = "ShoeIce",    cat = "Shoes", name = "Ice Kicks", source = "Level", a = rgb(140,230,255), b = rgb(255,255,255), neon = true},
+	-- NEW DROP (cash only, premium price)
+	{id = "KitIceCold",  cat = "Kit", name = "Ice Cold", source = "Shop", price = 250, a = rgb(170,225,255), b = rgb(240,250,255), c = rgb(30,90,200)},
+	{id = "KitCherry",   cat = "Kit", name = "Cherry", source = "Shop", price = 250, a = rgb(200,20,50), b = rgb(240,240,240), c = rgb(255,255,255)},
+	{id = "KitTeal",     cat = "Kit", name = "Retro Teal", source = "Shop", price = 250, a = rgb(0,150,150), b = rgb(240,120,40), c = rgb(255,255,255)},
+	{id = "KitShadow",   cat = "Kit", name = "Shadow", source = "Shop", price = 400, a = rgb(15,10,20), b = rgb(15,10,20), c = rgb(170,70,255), neon = true},
+	{id = "KitLava",     cat = "Kit", name = "Lava Court", source = "Shop", price = 400, a = rgb(40,10,5), b = rgb(40,10,5), c = rgb(255,90,0), neon = true},
+	{id = "AuraIce",     cat = "Aura", name = "Ice Aura", source = "Shop", price = 300, a = rgb(170,230,255), b = rgb(255,255,255)},
+	{id = "AuraToxic",   cat = "Aura", name = "Toxic Aura", source = "Shop", price = 300, a = rgb(120,255,40), b = rgb(255,240,40)},
+	{id = "AuraPink",    cat = "Aura", name = "Pink Glow", source = "Shop", price = 250, a = rgb(255,90,190)},
+	{id = "AuraShadow",  cat = "Aura", name = "Shadow Aura", source = "Shop", price = 400, a = rgb(140,40,255), b = rgb(20,0,40)},
+	{id = "AuraVolt",    cat = "Aura", name = "Lightning Aura", source = "Shop", price = 400, a = rgb(255,255,120), b = rgb(120,200,255)},
+	{id = "BandBlue",    cat = "Headband", name = "Blue Headband", source = "Shop", price = 150, a = rgb(40,90,220)},
+	{id = "BandPink",    cat = "Headband", name = "Pink Headband", source = "Shop", price = 150, a = rgb(255,90,190)},
+	{id = "BandTeal",    cat = "Headband", name = "Teal Headband", source = "Shop", price = 150, a = rgb(0,170,170)},
+	{id = "BandVolt",    cat = "Headband", name = "Volt Headband", source = "Shop", price = 250, a = rgb(220,255,40), neon = true},
+	{id = "ShoeBlue",    cat = "Shoes", name = "Blue Kicks", source = "Shop", price = 150, a = rgb(40,90,220), b = rgb(240,240,240)},
+	{id = "ShoePink",    cat = "Shoes", name = "Pink Kicks", source = "Shop", price = 150, a = rgb(255,90,190), b = rgb(255,255,255)},
+	{id = "ShoeTeal",    cat = "Shoes", name = "Teal Kicks", source = "Shop", price = 150, a = rgb(0,170,170), b = rgb(240,120,40)},
+	{id = "ShoeVolt",    cat = "Shoes", name = "Volt Kicks", source = "Shop", price = 300, a = rgb(220,255,40), b = rgb(25,25,30), neon = true},
 }
 -- FREE LEVEL REWARDS: flashy items you unlock just by playing (and they get put on for you)
 Config.LEVEL_REWARDS = {[2] = "AuraRookie", [4] = "ShoeIce", [6] = "KitStreet"}
@@ -93,6 +116,36 @@ for _, item in ipairs(Config.ITEMS) do Config.ITEM_BY_ID[item.id] = item end
 -- shop prices
 Config.ITEM_CASH_PRICE = 100
 Config.ITEM_ROBUX_PRICE = 50
+-- WEEKLY DEALS: 4 shop items are 25% off each week (changes every Monday, same for everyone)
+Config.FEATURED_COUNT = 4
+Config.FEATURED_DISCOUNT = 0.25
+function Config.weekNumber()
+	-- 1 Jan 1970 was a Thursday; +3 days makes weeks start on Monday
+	return (os.time() + 3 * 86400) // (7 * 86400)
+end
+function Config.featuredItems(week)
+	week = week or Config.weekNumber()
+	local pool = {}
+	for _, item in ipairs(Config.ITEMS) do
+		if item.source == "Shop" then table.insert(pool, item.id) end
+	end
+	table.sort(pool)
+	local rng = Random.new(week * 7717)
+	local picks = {}
+	for _ = 1, math.min(Config.FEATURED_COUNT, #pool) do
+		local id = table.remove(pool, rng:NextInteger(1, #pool))
+		picks[id] = true
+	end
+	return picks
+end
+-- the cash price of a shop item right now (weekly deal included)
+function Config.priceOf(item)
+	local base = item.price or Config.ITEM_CASH_PRICE
+	if Config.featuredItems()[item.id] then
+		return math.floor(base * (1 - Config.FEATURED_DISCOUNT) / 5 + 0.5) * 5
+	end
+	return base
+end
 -- the Developer Product for each shop item (50 Robux each)
 Config.ITEM_PRODUCTS = {
 	KitWhite = 3742429336, KitBlack = 3742429341, KitBlue = 3742429351,
@@ -101,11 +154,17 @@ Config.ITEM_PRODUCTS = {
 	ShoeWhite = 3742429636, ShoeBlack = 3742429648, ShoeRed = 3742429656,
 }
 
--- cash from playing: $50 for every 30 minutes in the game
+-- cash from playing: $15 for every 5 minutes in the game
 Config.PLAYTIME_CASH = 15
 Config.PLAYTIME_SECONDS = 5 * 60
 -- cash for doing things in a game (real players only)
-Config.CASH = {Basket = 3, Win = 25, Loss = 10}
+Config.CASH = {Basket = 3, Win = 25, Loss = 10, Tutorial = 50}
+
+-- SOCIAL REWARDS
+Config.INVITE_REWARD = 50   -- you AND the friend you invited, when they join you (once per friend)
+Config.GROUP_ID = 0         -- put your Roblox group's ID here to switch on the group reward
+Config.GROUP_REWARD = 100   -- one-time cash for joining the group
+Config.FREE_PLAY_MAX = 12   -- most players on the hub court at once (matches each get their own server and court)
 
 -- DAILY LOGIN: cash for each day in a row you play (day 7 is the big one, then it starts again)
 Config.DAILY_LOGIN = {25, 35, 50, 60, 75, 90, 150}
@@ -142,8 +201,22 @@ Config.CONTEST_RANGE = 5       -- a defender this close makes your shot harder
 Config.TACKLE_RANGE = 10       -- reach when the tackle arrives
 Config.TACKLE_LUNGE_RANGE = 13 -- you lunge at a ball carrier this close (red ring shows)
 Config.TACKLE_SUCCESS = 0.5
-Config.DUNK_MAKE = 0.85          -- open dunk
-Config.DUNK_MAKE_CONTESTED = 0.4 -- a defender at the rim
+Config.DUNK_MAKE = 0.97          -- open dunk (missing a wide-open dunk feels like a bug)
+Config.DUNK_MAKE_CONTESTED = 0.5 -- a defender at the rim
+Config.DUNK_TOLERANCE = 1.5      -- studs of slack when the player's screen and the server disagree about dunk range
+-- SKILL MOVES
+Config.MOVE_COOLDOWN = 2.5       -- step-back and spin move share this
+Config.MOVE_STAMINA = 20
+Config.SPIN_ANKLE_CHANCE = 0.3
+Config.EURO_RANGE = 16           -- a crossover this close to the rim becomes a euro step (open dunk/layup)
+Config.ALLEY_RANGE = 9           -- pass to a teammate this close to the rim = alley-oop
+-- TAUNTS: after you score you can show off for a few seconds
+Config.TAUNTS = {"TOO EASY", "COOKED", "CAN'T GUARD ME", "GREEN OR NOTHING"}
+Config.TAUNT_WINDOW = 6
+-- BLOCKING: press SHOOT on defence to jump and swat a shot that is being lined up
+Config.BLOCK_RANGE = 7
+Config.BLOCK_CHANCE = 0.4
+Config.BLOCK_COOLDOWN = 1.2
 Config.STEAL_IMMUNITY = 1.2      -- seconds you are safe after you get the ball
 Config.TACKLE_COOLDOWN = 1.5
 
@@ -181,7 +254,8 @@ Config.PLAYLISTS = {
 }
 Config.PLAYLIST_SIZE = {["1v1"] = 1, ["2v2"] = 2, ["3v3"] = 3, ["6v6"] = 6}
 Config.MAX_PARTY = 6
-Config.UNRANKED_BOT_WAIT = 20   -- seconds before unranked fills empty spots with bots
+Config.UNRANKED_BOT_WAIT = 10   -- seconds before unranked fills empty spots with bots ("PLAY VS BOTS" skips the wait)
+Config.RANKED_MIN_LEVEL = 5     -- Ranked unlocks at this level
 Config.MATCH_LENGTH_QUEUED = 240
 
 -- ranks: each one covers 60 MMR, split into 4 divisions of 15 MMR
@@ -222,6 +296,108 @@ end
 Config.MATCH_LENGTH = 240   -- seconds in a game
 Config.INTERMISSION = 12    -- seconds between games
 
+------------------------------------------------------------------
+-- SHOOTING (server and player scripts both use these, so the meter always matches the result)
+------------------------------------------------------------------
+Config.METER_TIME = 0.7     -- seconds to fill the meter
+Config.GREEN_CENTER = 0.9   -- where the green window sits on the meter (0-1)
+Config.SLIGHT_WIDTH = 0.06  -- the "slightly early/late" band either side of the green
+-- half the width of the green window (as a fraction of the meter) at this distance
+function Config.greenHalfWidth(distance)
+	if distance <= 10 then return 0.08 end
+	if distance <= 25 then return 0.08 - (distance - 10) / 15 * 0.035 end
+	return math.max(0.015, 0.045 - (distance - 25) * 0.0015)
+end
+-- chance a "slightly early/late" shot still goes in
+function Config.slightMakeChance(distance)
+	if distance <= 10 then return 0.65 end
+	if distance <= 24 then return 0.65 - (distance - 10) / 14 * 0.4 end
+	return 0.25
+end
+-- chance a badly timed shot still goes in (close shots can still drop)
+function Config.offMakeChance(distance)
+	if distance <= 8 then return 0.3 end
+	if distance <= 20 then return 0.3 - (distance - 8) / 12 * 0.3 end
+	return 0
+end
+-- ROOKIE HELP: a bigger green window while you learn (fades out by level 10, off in Ranked)
+function Config.rookieAssist(level)
+	if Config.isRanked() then return 1 end
+	return 1 + 0.04 * math.max(0, 10 - (level or 10))
+end
+
+------------------------------------------------------------------
+-- BOT DIFFICULTY (picked from the average level of the real players in the match)
+------------------------------------------------------------------
+Config.BOT_LEVELS = {
+	Rookie  = {shotSpread = 0.11,  tackleRate = 0.012, tackleSuccess = 0.3, dunkMake = 0.75, blockRate = 0.01,  speed = 14},
+	Pro     = {shotSpread = 0.07,  tackleRate = 0.025, tackleSuccess = 0.4, dunkMake = 0.9,  blockRate = 0.025, speed = 15.5},
+	AllStar = {shotSpread = 0.045, tackleRate = 0.04,  tackleSuccess = 0.5, dunkMake = 0.97, blockRate = 0.04,  speed = 17},
+}
+function Config.botLevelFor(averageLevel)
+	if averageLevel < 10 then return "Rookie" end
+	if averageLevel < 30 then return "Pro" end
+	return "AllStar"
+end
+
+-- RANKED is fair: perks, rookie help and bought levels don't count there
+function Config.isRanked()
+	local mode = ReplicatedStorage:GetAttribute("MatchMode")
+	return type(mode) == "string" and mode:sub(1, 6) == "Ranked"
+end
+
+-- the name to show for a character: a player's display name, or a bot's name
+function Config.displayName(character)
+	if not character then return "Someone" end
+	local p = Players:GetPlayerFromCharacter(character)
+	return p and p.DisplayName or character.Name
+end
+-- same, from the character's name (what the server sends in events)
+function Config.displayNameOf(name)
+	if not name then return "Someone" end
+	local p = Players:FindFirstChild(name)
+	return p and p.DisplayName or name
+end
+
+-- PLAYER SCREENS: shrink a fixed-size panel so it always fits (phones, small windows).
+-- Give the panel AnchorPoint 0.5, 0.5 and a centred Position so it shrinks around its middle.
+function Config.fitToScreen(guiObject, designW, designH, margin)
+	local scale = guiObject:FindFirstChild("FitScale") or Instance.new("UIScale")
+	scale.Name = "FitScale"
+	scale.Parent = guiObject
+	local function update()
+		local cam = workspace.CurrentCamera
+		if not cam then return end
+		local vp = cam.ViewportSize
+		local m = margin or 24
+		scale.Scale = math.clamp(math.min((vp.X - m) / designW, (vp.Y - m) / designH), 0.35, 1)
+	end
+	local conn
+	local function watch()
+		if conn then conn:Disconnect() end
+		local cam = workspace.CurrentCamera
+		if cam then conn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(update) end
+		update()
+	end
+	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watch)
+	watch()
+	return scale
+end
+
+-- is this player on a phone or tablet (no keyboard)?
+function Config.isTouch()
+	local UIS = game:GetService("UserInputService")
+	local ok, pref = pcall(function() return UIS.PreferredInput end)
+	if ok and pref then return pref == Enum.PreferredInput.Touch end
+	return UIS.TouchEnabled and not UIS.KeyboardEnabled
+end
+function Config.isGamepad()
+	local UIS = game:GetService("UserInputService")
+	local ok, pref = pcall(function() return UIS.PreferredInput end)
+	if ok and pref then return pref == Enum.PreferredInput.Gamepad end
+	return UIS.GamepadEnabled and not UIS.KeyboardEnabled
+end
+
 -- how perks change the game. `s` is the perk's total value (0 to 20)
 Config.Effects = {}
 function Config.Effects.greenMultiplier(s) return 1 + 0.04 * s end          -- up to 1.8x green window
@@ -237,8 +413,10 @@ function Config.Effects.tackleCooldown(s) return 0.05 * s end
 function Config.Effects.maxStamina(s) return 100 + 10 * s end
 function Config.Effects.staminaRegen(s) return 15 + 0.75 * s end
 
--- read a perk value from a character (players get these as attributes; bots have none)
+-- read a perk value from a character (players get these as attributes; bots have none).
+-- Perks are switched off in Ranked so nobody can pay to win there.
 function Config.perk(character, id)
+	if Config.isRanked() then return 0 end
 	return (character and character:GetAttribute("Perk_" .. id)) or 0
 end
 

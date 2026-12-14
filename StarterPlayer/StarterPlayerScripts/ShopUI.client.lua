@@ -63,14 +63,15 @@ local passButton = button(gui, {Size = UDim2.new(0, 124, 0, 36), Position = UDim
 ------------------------------------------------------------------
 -- SHOP + LOCKER
 ------------------------------------------------------------------
-local shop = make("Frame", {Size = UDim2.new(0, 640, 0, 460), Position = UDim2.new(0.5, -320, 0.5, -215), BackgroundColor3 = DARK, Visible = false}, gui)
+local shop = make("Frame", {Name = "ShopWindow", Size = UDim2.new(0, 640, 0, 460), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 15), BackgroundColor3 = DARK, Visible = false}, gui)
+Config.fitToScreen(shop, 640, 490)
 corner(shop, 12)
 make("UIStroke", {Color = GREEN, Thickness = 2}, shop)
 text(shop, {Size = UDim2.new(0, 300, 0, 34), Position = UDim2.new(0, 14, 0, 8), TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamBlack, Text = "SHOP & LOCKER"})
 local shopCash = text(shop, {Size = UDim2.new(0, 200, 0, 26), Position = UDim2.new(1, -250, 0, 12), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = Color3.fromRGB(90, 230, 120), Text = "$0"})
 local shopClose = button(shop, {Size = UDim2.new(0, 30, 0, 30), Position = UDim2.new(1, -38, 0, 8), BackgroundColor3 = Color3.fromRGB(200, 60, 60), Text = "X"})
 text(shop, {Size = UDim2.new(1, -28, 0, 18), Position = UDim2.new(0, 14, 0, 44), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(190, 180, 210), Font = Enum.Font.Gotham,
-	Text = "Shop items: $" .. Config.ITEM_CASH_PRICE .. " cash or R$ " .. Config.ITEM_ROBUX_PRICE .. ".  Gold items come from the Baller Pass.  Click an item you own to wear it."})
+	Text = "Buy with cash (or Robux on classic items). 4 WEEKLY DEALS are 25% off. Gold items come from the Baller Pass."})
 
 local tabs = make("Frame", {Size = UDim2.new(1, -28, 0, 34), Position = UDim2.new(0, 14, 0, 70), BackgroundTransparency = 1}, shop)
 make("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder, FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8)}, tabs)
@@ -252,15 +253,16 @@ local function showDetail(item)
 		local b = button(detailButtons, {Size = UDim2.new(0, 200, 1, 0), BackgroundColor3 = on and GOLD or PURPLE, TextColor3 = on and DARK or WHITE, Text = on and "TAKE OFF" or "WEAR IT", ZIndex = 6})
 		b.MouseButton1Click:Connect(function() EquipItem:FireServer(item.cat, (not on) and item.id or nil) end)
 	elseif item.source == "Shop" then
-		detailHow.Text = "Buy it with cash or Robux"
-		detailHow.TextColor3 = WHITE
-		local bc = button(detailButtons, {Size = UDim2.new(0, 130, 1, 0), BackgroundColor3 = cash >= Config.ITEM_CASH_PRICE and GREEN or GREY, Text = "$" .. Config.ITEM_CASH_PRICE, ZIndex = 6})
+		local price = Config.priceOf(item)
+		local productId = Config.ITEM_PRODUCTS[item.id]
+		detailHow.Text = (Config.featuredItems()[item.id] and "WEEKLY DEAL! " or "") .. (productId and "Buy it with cash or Robux" or "Buy it with cash")
+		detailHow.TextColor3 = Config.featuredItems()[item.id] and GOLD or WHITE
+		local bc = button(detailButtons, {Size = UDim2.new(0, productId and 130 or 270, 1, 0), BackgroundColor3 = cash >= price and GREEN or GREY, Text = "$" .. price, ZIndex = 6})
 		bc.MouseButton1Click:Connect(function() BuyItem:FireServer(item.id) end)
-		local br = button(detailButtons, {Size = UDim2.new(0, 130, 1, 0), BackgroundColor3 = Color3.fromRGB(30, 140, 220), Text = "R$ " .. Config.ITEM_ROBUX_PRICE, ZIndex = 6})
-		br.MouseButton1Click:Connect(function()
-			local productId = Config.ITEM_PRODUCTS[item.id]
-			if productId then MarketplaceService:PromptProductPurchase(player, productId) end
-		end)
+		if productId then
+			local br = button(detailButtons, {Size = UDim2.new(0, 130, 1, 0), BackgroundColor3 = Color3.fromRGB(30, 140, 220), Text = "R$ " .. Config.ITEM_ROBUX_PRICE, ZIndex = 6})
+			br.MouseButton1Click:Connect(function() MarketplaceService:PromptProductPurchase(player, productId) end)
+		end
 	elseif item.source == "Level" then
 		local lvl = "?"
 		for l, id in pairs(Config.LEVEL_REWARDS) do if id == item.id then lvl = l end end
@@ -284,7 +286,8 @@ local function renderShop()
 	local equipped = player:GetAttribute("Equipped_" .. currentTab)
 	for i, item in ipairs(Config.ITEMS) do
 		if item.cat == currentTab then
-			local card = make("Frame", {BackgroundColor3 = CARD, LayoutOrder = (item.source == "Level" and -100 or item.source == "Shop" and 0 or 100) + i}, grid)
+			local deal = Config.featuredItems()[item.id] and not have[item.id]
+			local card = make("Frame", {BackgroundColor3 = CARD, LayoutOrder = (deal and -200 or item.source == "Level" and -100 or item.source == "Shop" and 0 or 100) + i}, grid)
 			corner(card, 8)
 			if item.source == "Pass" then make("UIStroke", {Color = GOLD, Thickness = 1.5}, card) end
 			if item.source == "Level" then make("UIStroke", {Color = Color3.fromRGB(80, 210, 255), Thickness = 1.5}, card) end
@@ -302,14 +305,19 @@ local function renderShop()
 					EquipItem:FireServer(item.cat, (not on) and item.id or nil)
 				end)
 			elseif item.source == "Shop" then
-				local canAfford = cash >= Config.ITEM_CASH_PRICE
-				local bc = button(card, {Size = UDim2.new(0.5, -11, 0, 34), Position = UDim2.new(0, 8, 1, -42), BackgroundColor3 = canAfford and GREEN or GREY, Text = "$" .. Config.ITEM_CASH_PRICE})
+				local price = Config.priceOf(item)
+				local productId = Config.ITEM_PRODUCTS[item.id]
+				local canAfford = cash >= price
+				local bc = button(card, {Size = productId and UDim2.new(0.5, -11, 0, 34) or UDim2.new(1, -16, 0, 34), Position = UDim2.new(0, 8, 1, -42), BackgroundColor3 = canAfford and GREEN or GREY, Text = "$" .. price})
 				bc.MouseButton1Click:Connect(function() BuyItem:FireServer(item.id) end)
-				local br = button(card, {Size = UDim2.new(0.5, -11, 0, 34), Position = UDim2.new(0.5, 3, 1, -42), BackgroundColor3 = Color3.fromRGB(30, 140, 220), Text = "R$" .. Config.ITEM_ROBUX_PRICE})
-				br.MouseButton1Click:Connect(function()
-					local productId = Config.ITEM_PRODUCTS[item.id]
-					if productId then MarketplaceService:PromptProductPurchase(player, productId) end
-				end)
+				if productId then
+					local br = button(card, {Size = UDim2.new(0.5, -11, 0, 34), Position = UDim2.new(0.5, 3, 1, -42), BackgroundColor3 = Color3.fromRGB(30, 140, 220), Text = "R$" .. Config.ITEM_ROBUX_PRICE})
+					br.MouseButton1Click:Connect(function() MarketplaceService:PromptProductPurchase(player, productId) end)
+				end
+				if Config.featuredItems()[item.id] then
+					local tagB = text(card, {Size = UDim2.new(0, 70, 0, 18), Position = UDim2.new(1, -76, 0, 4), BackgroundTransparency = 0, BackgroundColor3 = GOLD, TextColor3 = DARK, Font = Enum.Font.GothamBlack, Text = "-25%", ZIndex = 3})
+					corner(tagB, 4)
+				end
 			elseif item.source == "Level" then
 				local lvl = "?"
 				for l, id in pairs(Config.LEVEL_REWARDS) do if id == item.id then lvl = l end end
@@ -333,7 +341,8 @@ end
 ------------------------------------------------------------------
 -- BALLER PASS
 ------------------------------------------------------------------
-local pass = make("Frame", {Size = UDim2.new(0, 640, 0, 460), Position = UDim2.new(0.5, -320, 0.5, -215), BackgroundColor3 = DARK, Visible = false}, gui)
+local pass = make("Frame", {Name = "PassWindow", Size = UDim2.new(0, 640, 0, 460), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 15), BackgroundColor3 = DARK, Visible = false}, gui)
+Config.fitToScreen(pass, 640, 490)
 corner(pass, 12)
 make("UIStroke", {Color = GOLD, Thickness = 2}, pass)
 text(pass, {Size = UDim2.new(0, 300, 0, 34), Position = UDim2.new(0, 14, 0, 8), TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamBlack, TextColor3 = GOLD, Text = "BALLER PASS"})

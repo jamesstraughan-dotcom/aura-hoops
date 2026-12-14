@@ -8,6 +8,7 @@ Exported read-only from the Roblox Studio place "aura hoops" (placeId 1059454042
 | `StarterPlayer/StarterPlayerScripts/ProgressionUI.client.lua` | `game.StarterPlayer.StarterPlayerScripts.ProgressionUI` | LocalScript | 268 |
 | `StarterPlayer/StarterPlayerScripts/ShopUI.client.lua` | `game.StarterPlayer.StarterPlayerScripts.ShopUI` | LocalScript | 450 |
 | `StarterPlayer/StarterPlayerScripts/MenuUI.client.lua` | `game.StarterPlayer.StarterPlayerScripts.MenuUI` | LocalScript | 429 |
+| `StarterPlayer/StarterPlayerScripts/TutorialUI.client.lua` | `game.StarterPlayer.StarterPlayerScripts.TutorialUI` | LocalScript | new |
 | `StarterPlayer/StarterPlayerScripts/FxUI.client.lua` | `game.StarterPlayer.StarterPlayerScripts.FxUI` | LocalScript | 635 |
 | `ReplicatedStorage/HoopsConfig.lua` | `game.ReplicatedStorage.HoopsConfig` | ModuleScript | 246 |
 | `ServerScriptService/BallServer.server.lua` | `game.ServerScriptService.BallServer` | Script | 1161 |
@@ -18,6 +19,6 @@ Exported read-only from the Roblox Studio place "aura hoops" (placeId 1059454042
 | `ServerScriptService/LobbyServer.server.lua` | `game.ServerScriptService.LobbyServer` | Script | 464 |
 | `ServerScriptService/BotServer.server.lua` | `game.ServerScriptService.BotServer` | Script | 253 |
 
-Total: 13 scripts, 5439 lines.
+Total: 14 scripts. New RemoteEvents (Block, Move, Taunt, TutorialDone, ClaimGroup) are created by the server scripts at start-up, so nothing has to be added by hand.
 
 The source of truth is the Studio place. This repo is a copy for backup and for code-graph tools (Graphify).

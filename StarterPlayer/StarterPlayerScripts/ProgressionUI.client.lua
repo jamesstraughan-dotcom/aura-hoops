@@ -95,6 +95,7 @@ local clock = make("TextLabel", {Size = UDim2.new(0, 120, 0, 26), Position = UDi
 corner(clock, 6)
 local function updateClock()
 	local t = ReplicatedStorage:GetAttribute("MatchTime") or 0
+	clock.Visible = not ReplicatedStorage:GetAttribute("Practice") -- shooting around alone: no clock
 	if ReplicatedStorage:GetAttribute("MatchState") == "Intermission" then
 		clock.Text = "NEXT GAME SOON"
 		clock.Size = UDim2.new(0, 200, 0, 26)
@@ -107,6 +108,7 @@ local function updateClock()
 end
 ReplicatedStorage:GetAttributeChangedSignal("MatchTime"):Connect(updateClock)
 ReplicatedStorage:GetAttributeChangedSignal("MatchState"):Connect(updateClock)
+ReplicatedStorage:GetAttributeChangedSignal("Practice"):Connect(updateClock)
 updateClock()
 MatchEnded.OnClientEvent:Connect(function(winner, purple, gold)
 	local text = winner and (winner:upper() .. " WINS " .. math.max(purple, gold) .. "-" .. math.min(purple, gold)) or ("TIE GAME " .. purple .. "-" .. gold)
@@ -122,14 +124,44 @@ local staminaBack = make("Frame", {Size = UDim2.new(0, 200, 0, 10), Position = U
 corner(staminaBack, 5)
 local staminaFill = make("Frame", {Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.fromRGB(80, 220, 120)}, staminaBack)
 corner(staminaFill, 5)
-make("TextLabel", {Size = UDim2.new(0, 200, 0, 14), Position = UDim2.new(0, 0, 0, -15), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextScaled = true, TextColor3 = Color3.new(1, 1, 1), Text = "STAMINA (hold Shift to sprint)"}, staminaBack)
+local staminaLabel = make("TextLabel", {Size = UDim2.new(0, 200, 0, 14), Position = UDim2.new(0, 0, 0, -15), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextScaled = true, TextColor3 = Color3.new(1, 1, 1), Text = "STAMINA (hold Shift to sprint)"}, staminaBack)
 local sprinting = false
-UserInputService.InputBegan:Connect(function(input, gp)
-	if input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then sprinting = true end
+local sprintToggle = false -- phones: tap SPRINT to turn it on and off
+-- Shift / left trigger. Bound above Roblox's Shift Lock so sprinting never flips your camera into Shift Lock.
+local ContextActionService = game:GetService("ContextActionService")
+ContextActionService:BindActionAtPriority("AuraSprint", function(_, state)
+	if state == Enum.UserInputState.Begin then
+		sprinting = true
+	elseif state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel then
+		sprinting = false
+	end
+	return Enum.ContextActionResult.Sink
+end, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.LeftShift, Enum.KeyCode.RightShift, Enum.KeyCode.ButtonL2)
+-- phone SPRINT button (bottom left, above the thumbstick)
+local sprintButton = make("TextButton", {Size = UDim2.new(0, 76, 0, 76), AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 24, 1, -200), BackgroundColor3 = Color3.fromRGB(60, 60, 80), BackgroundTransparency = 0.15, Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = Color3.new(1, 1, 1), Text = "SPRINT", Visible = false}, gui)
+make("UICorner", {CornerRadius = UDim.new(1, 0)}, sprintButton)
+make("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)}, sprintButton)
+sprintButton.Activated:Connect(function()
+	sprintToggle = not sprintToggle
+	sprintButton.BackgroundColor3 = sprintToggle and Color3.fromRGB(60, 200, 110) or Color3.fromRGB(60, 60, 80)
 end)
-UserInputService.InputEnded:Connect(function(input)
-	if input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then sprinting = false end
-end)
+local function updateSprintDevice()
+	local touch = Config.isTouch()
+	sprintButton.Visible = touch
+	staminaLabel.Text = touch and "STAMINA" or (Config.isGamepad() and "STAMINA (hold LT to sprint)" or "STAMINA (hold Shift to sprint)")
+end
+pcall(function() UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(updateSprintDevice) end)
+UserInputService.LastInputTypeChanged:Connect(updateSprintDevice)
+updateSprintDevice()
+-- other scripts spend stamina through this (a crossover costs some): UseStamina:Invoke(amount) -> true if you had enough
+local useStamina = Instance.new("BindableFunction")
+useStamina.Name = "UseStamina"
+useStamina.OnInvoke = function(amount)
+	if stamina < amount then return false end
+	stamina -= amount
+	return true
+end
+useStamina.Parent = player
 local tired = false
 RunService.Heartbeat:Connect(function(dt)
 	local character = player.Character
@@ -139,7 +171,7 @@ RunService.Heartbeat:Connect(function(dt)
 	local maxStamina = Config.Effects.maxStamina(s)
 	local moving = hum.MoveDirection.Magnitude > 0.1
 	if stamina <= 0 then tired = true elseif stamina > maxStamina * 0.25 then tired = false end
-	local running = sprinting and moving and not tired
+	local running = (sprinting or sprintToggle) and moving and not tired
 	if running then
 		stamina = math.max(0, stamina - DRAIN * dt)
 	else
@@ -160,7 +192,8 @@ corner(openButton)
 local pointsBadge = make("TextLabel", {Size = UDim2.new(0, 26, 0, 26), Position = UDim2.new(1, -10, 0, -10), BackgroundColor3 = GOLD, Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = DARK, Text = "0", Visible = false}, openButton)
 corner(pointsBadge, 13)
 
-local menu = make("Frame", {Size = UDim2.new(0, 460, 0, 520), Position = UDim2.new(0.5, -230, 0.5, -235), BackgroundColor3 = DARK, Visible = false}, gui)
+local menu = make("Frame", {Name = "PerksWindow", Size = UDim2.new(0, 460, 0, 520), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), BackgroundColor3 = DARK, Visible = false}, gui)
+Config.fitToScreen(menu, 460, 520)
 corner(menu, 12)
 make("UIStroke", {Color = PURPLE, Thickness = 2}, menu)
 make("TextLabel", {Size = UDim2.new(1, -20, 0, 36), Position = UDim2.new(0, 10, 0, 8), BackgroundTransparency = 1, Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = Color3.new(1, 1, 1), Text = "PERKS"}, menu)
@@ -208,7 +241,7 @@ end)
 local shopRow = make("Frame", {Size = UDim2.new(1, -20, 0, 36), Position = UDim2.new(0, 10, 1, -44), BackgroundTransparency = 1}, menu)
 make("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8)}, shopRow)
 for _, product in ipairs(Config.PRODUCTS) do
-	local b = make("TextButton", {Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.fromRGB(0, 150, 90), Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = Color3.new(1, 1, 1), Text = "BUY " .. product.label .. "  -  R$ " .. product.price}, shopRow)
+	local b = make("TextButton", {Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.fromRGB(0, 150, 90), Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = Color3.new(1, 1, 1), Text = "BUY " .. product.label .. "  -  R$ " .. product.price .. "  (perks are off in Ranked)"}, shopRow)
 	corner(b, 6)
 	b.MouseButton1Click:Connect(function()
 		if product.productId ~= 0 then
@@ -226,11 +259,11 @@ local function updateMenu()
 	pointsText.Text = "Perk points to spend: " .. free .. "   (1 per level)"
 	pointsBadge.Text = tostring(free)
 	pointsBadge.Visible = free > 0
-	local maxTotal = Config.POINTS_PER_PERK + Config.MAX_REBIRTHS * Config.REBIRTH_BONUS
 	for _, p in ipairs(Config.PERKS) do
 		local r = rows[p.id]
 		local assigned = player:GetAttribute("Assigned_" .. p.id) or 0
 		local bonus = reb * Config.REBIRTH_BONUS
+		local maxTotal = Config.POINTS_PER_PERK + bonus -- the bar is full when the number is maxed
 		r.bonus.Size = UDim2.new(bonus / maxTotal, 0, 1, 0)
 		r.fill.Position = UDim2.new(bonus / maxTotal, 0, 0, 0)
 		r.fill.Size = UDim2.new(assigned / maxTotal, 0, 1, 0)

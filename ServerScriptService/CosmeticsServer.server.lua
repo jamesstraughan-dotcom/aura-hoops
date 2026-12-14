@@ -221,3 +221,26 @@ for _, p in ipairs(Players:GetPlayers()) do
 	end
 	applyAll(p)
 end
+
+-- BOTS: BotServer dresses computer players through this, so they wear a team kit and some gear.
+-- DressBot:Invoke(model, {Kit = {a = jersey, b = shorts, c = trim}, Headband = itemId, Shoes = itemId})
+local ServerStorage = game:GetService("ServerStorage")
+local dressBot = ServerStorage:FindFirstChild("DressBot") or Instance.new("BindableFunction")
+dressBot.Name = "DressBot"
+dressBot.Parent = ServerStorage
+dressBot.OnInvoke = function(model, outfit)
+	if typeof(model) ~= "Instance" or not model:IsA("Model") or type(outfit) ~= "table" then return false end
+	for _, cat in ipairs(Config.CATEGORIES) do
+		local item = outfit[cat]
+		if type(item) == "string" then item = Config.ITEM_BY_ID[item] end
+		if type(item) == "table" and builders[cat] then
+			clear(model, cat)
+			local folder = Instance.new("Folder")
+			folder.Name = "Cos_" .. cat
+			folder.Parent = model
+			-- the kit builder reads "Level" for the jersey number; the bot model carries its own
+			builders[cat](model, item, folder, model)
+		end
+	end
+	return true
+end

@@ -307,22 +307,36 @@ mvpGui.Parent = gui
 
 local function showMvp(result)
 	for _, c in ipairs(mvpGui:GetChildren()) do c:Destroy() end
+	-- everything sits on a 960 x 650 "stage" that shrinks to fit small screens
+	local stage = Instance.new("Frame")
+	stage.Size = UDim2.new(0, 960, 0, 650)
+	stage.AnchorPoint = Vector2.new(0.5, 0.5)
+	stage.Position = UDim2.new(0.5, 0, 0.5, 0)
+	stage.BackgroundTransparency = 1
+	stage.ZIndex = 50
+	stage.Parent = mvpGui
+	Config.fitToScreen(stage, 960, 650, 10)
 	local okJson, list = pcall(function() return HttpService:JSONDecode(ReplicatedStorage:GetAttribute("BoxScore") or "[]") end)
 	if not okJson then list = {} end
 	local byName = {}
 	for _, e in ipairs(list) do byName[e.name] = e end
 	local winnerTeam = result.tie and nil or (result.won and result.team or (result.team == "Purple" and "Gold" or "Purple"))
 
-	-- everyone on the court, with their stats (0s if they did nothing)
-	local roster = {}
+	-- everyone on the court, with their stats (0s if they did nothing).
+	-- Both teams line up when they fit (up to 3v3); bigger games show the winners.
+	local everyone = {}
 	for _, a in ipairs(game:GetService("CollectionService"):GetTagged("HoopsActor")) do
 		local team = a:GetAttribute("Team")
 		local p = Players:GetPlayerFromCharacter(a)
 		if not team and p and p.Team then team = p.Team.Name end
-		if team and (winnerTeam == nil or team == winnerTeam) and a:FindFirstChild("HumanoidRootPart") then
+		if team and a:FindFirstChild("HumanoidRootPart") then
 			local e = byName[a.Name] or {name = a.Name, pts = 0, ast = 0, stl = 0}
-			table.insert(roster, {model = a, e = e, team = team, display = p and p.DisplayName or a.Name})
+			table.insert(everyone, {model = a, e = e, team = team, display = p and p.DisplayName or a.Name})
 		end
+	end
+	local roster = {}
+	for _, r in ipairs(everyone) do
+		if #everyone <= 6 or winnerTeam == nil or r.team == winnerTeam then table.insert(roster, r) end
 	end
 	table.sort(roster, function(x, y) return mvpScore(x.e) > mvpScore(y.e) end)
 	while #roster > 6 do table.remove(roster) end
@@ -339,9 +353,9 @@ local function showMvp(result)
 		else order[left] = roster[i] left -= 1 end
 	end
 
-	label(mvpGui, {Size = UDim2.new(0, 600, 0, 64), Position = UDim2.new(0.5, -300, 0, 40), Text = "MATCH MVP", TextColor3 = GOLD, ZIndex = 51})
+	label(stage, {Size = UDim2.new(0, 600, 0, 64), Position = UDim2.new(0.5, -300, 0, 40), Text = "MATCH MVP", TextColor3 = GOLD, ZIndex = 51})
 	local teamColor = winnerTeam == "Gold" and GOLD or (winnerTeam == "Purple" and PURPLE or SOFT)
-	label(mvpGui, {Size = UDim2.new(0, 600, 0, 30), Position = UDim2.new(0.5, -300, 0, 106), Font = Enum.Font.GothamBold, TextColor3 = teamColor,
+	label(stage, {Size = UDim2.new(0, 600, 0, 30), Position = UDim2.new(0.5, -300, 0, 106), Font = Enum.Font.GothamBold, TextColor3 = teamColor,
 		Text = (winnerTeam and (string.upper(winnerTeam) .. " WINS  ") or "TIE GAME  ") .. result.purple .. " - " .. result.gold, ZIndex = 51})
 
 	local VW, VH = 960, 400
@@ -353,7 +367,7 @@ local function showMvp(result)
 	vp.LightColor = Color3.fromRGB(255, 240, 220)
 	vp.LightDirection = Vector3.new(-0.4, -1, -0.6)
 	vp.ZIndex = 51
-	vp.Parent = mvpGui
+	vp.Parent = stage
 	local world = Instance.new("WorldModel")
 	world.Parent = vp
 	local cam = Instance.new("Camera")
@@ -409,7 +423,7 @@ local function showMvp(result)
 			card.Position = UDim2.new(0.5, (sx - 0.5) * VW, 0, 140 + VH + 6)
 			card.BackgroundColor3 = isMvp and Color3.fromRGB(60, 45, 10) or PANEL
 			card.ZIndex = 52
-			card.Parent = mvpGui
+			card.Parent = stage
 			corner(card, 10)
 			local st = Instance.new("UIStroke")
 			st.Color = isMvp and GOLD or (entry.team == "Gold" and GOLD or PURPLE)
@@ -418,10 +432,10 @@ local function showMvp(result)
 			local isMe = entry.model == player.Character
 			label(card, {Size = UDim2.new(1, -10, 0, 24), Position = UDim2.new(0, 5, 0, 6), Text = entry.display, TextColor3 = isMe and Color3.fromRGB(90, 230, 120) or WHITE, ZIndex = 53})
 			label(card, {Size = UDim2.new(1, -10, 0, 18), Position = UDim2.new(0, 5, 0, 34), Font = Enum.Font.GothamBold, TextColor3 = SOFT, ZIndex = 53,
-				Text = (entry.e.pts or 0) .. " PTS  " .. (entry.e.ast or 0) .. " AST  " .. (entry.e.stl or 0) .. " STL"})
+				Text = (entry.e.pts or 0) .. " PTS  " .. (entry.e.ast or 0) .. " AST  " .. (entry.e.stl or 0) .. " STL" .. ((entry.e.blk or 0) > 0 and ("  " .. entry.e.blk .. " BLK") or "")})
 			if isMvp then
 				label(card, {Size = UDim2.new(1, -10, 0, 26), Position = UDim2.new(0, 5, 0, 58), Text = "MVP", TextColor3 = GOLD, ZIndex = 53})
-				label(mvpGui, {Size = UDim2.new(0, 220, 0, 34), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, (sx - 0.5) * VW, 0, 140), Text = "👑 " .. entry.display, TextColor3 = GOLD, ZIndex = 53})
+				label(stage, {Size = UDim2.new(0, 220, 0, 34), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, (sx - 0.5) * VW, 0, 140), Text = "👑 " .. entry.display, TextColor3 = GOLD, ZIndex = 53})
 			end
 		end
 	end
@@ -459,7 +473,8 @@ GameFx.OnClientEvent:Connect(function(kind, data)
 			play("cheer", 1, 1.05)
 			if data.pos then burst(data.pos, GOLD, 90) end
 			shake(me and 4 or 1.5, 0.5)
-			if me then bigText("POSTERIZED!", GOLD) edgeFlash(GOLD) end
+			-- POSTERIZED only when someone was actually at the rim
+			if me then bigText(data.contested and "POSTERIZED!" or "SLAM!", GOLD) edgeFlash(GOLD) end
 			feedLine(shortName(data.name) .. " threw it DOWN!", GOLD)
 		elseif data.kind == "green" then
 			play("cheer", big3 and 1 or 0.7)
@@ -479,11 +494,52 @@ GameFx.OnClientEvent:Connect(function(kind, data)
 		if me then shake(1, 0.3) end
 	elseif kind == "steal" then
 		play("cheer", 0.35, 1.2)
-		feedLine(shortName(data.name) .. " " .. string.lower(data.kind or "stole it!"), Color3.fromRGB(255, 120, 90))
+		feedLine(shortName(data.name) .. " " .. (data.feed or "stole the ball!"), Color3.fromRGB(255, 120, 90))
 		if me then bigText(data.kind or "STOLEN!", Color3.fromRGB(255, 120, 90)) end
+	elseif kind == "block" then
+		play("rim", 1, 0.7)
+		play("cheer", 0.9, 1.1)
+		feedLine(shortName(data.name) .. " BLOCKED " .. shortName(data.victim) .. "!", Color3.fromRGB(255, 160, 60))
+		if data.pos then burst(data.pos + Vector3.new(0, 3, 0), Color3.fromRGB(255, 160, 60), 40) end
+		if me then bigText("REJECTED!", Color3.fromRGB(255, 160, 60)) shake(2, 0.3) edgeFlash(Color3.fromRGB(255, 160, 60)) end
+		if data.victim == player.Name then bigText("BLOCKED!", Color3.fromRGB(255, 90, 90)) end
 	elseif kind == "crossover" then
 		-- quick squeak-ish dribble
 		play("dribble", 0.8, 1.3)
+	elseif kind == "stepback" or kind == "spin" or kind == "euro" then
+		play("dribble", 0.8, kind == "spin" and 1.5 or 1.2)
+		local names = {stepback = "STEP-BACK", spin = "SPIN MOVE", euro = "EURO STEP"}
+		if me then bigText(names[kind] .. "!", Color3.fromRGB(80, 210, 255)) end
+	elseif kind == "lob" then
+		play("cheer", 0.5, 1.1)
+		feedLine(shortName(data.name) .. " throws the lob to " .. shortName(data.to) .. "...", GOLD)
+	elseif kind == "alley" then
+		play("cheer", 1, 1.1)
+		feedLine(shortName(data.name) .. " ALLEY-OOP!", GOLD)
+		if me then bigText("ALLEY-OOP!", GOLD) end
+	elseif kind == "taunt" then
+		-- big words over the scorer's head for everyone to see
+		local who
+		for _, a in ipairs(game:GetService("CollectionService"):GetTagged("HoopsActor")) do
+			if a.Name == data.name then who = a end
+		end
+		local head = who and who:FindFirstChild("Head")
+		if head then
+			local old = head:FindFirstChild("Taunt")
+			if old then old:Destroy() end
+			local bb = Instance.new("BillboardGui")
+			bb.Name = "Taunt"
+			bb.Size = UDim2.new(0, 220, 0, 46)
+			bb.StudsOffset = Vector3.new(0, 4, 0)
+			bb.AlwaysOnTop = true
+			bb.MaxDistance = 120
+			local t = label(bb, {Size = UDim2.new(1, 0, 1, 0), Text = data.text, TextColor3 = GOLD, TextStrokeTransparency = 0})
+			bb.Parent = head
+			TweenService:Create(bb, TweenInfo.new(2.2), {StudsOffset = Vector3.new(0, 6, 0)}):Play()
+			task.delay(1.8, function() TweenService:Create(t, TweenInfo.new(0.4), {TextTransparency = 1, TextStrokeTransparency = 1}):Play() end)
+			Debris:AddItem(bb, 2.3)
+		end
+		play("cheer", 0.5, 1.2)
 	elseif kind == "ankles" then
 		play("cheer", 1, 1.15)
 		feedLine(shortName(data.name) .. " BROKE " .. shortName(data.victim) .. "'s ANKLES!", GOLD)
@@ -520,8 +576,11 @@ end)
 -- DAILY REWARD POPUP
 ------------------------------------------------------------------
 local daily = Instance.new("Frame")
+daily.Name = "DailyPopup"
 daily.Size = UDim2.new(0, 640, 0, 300)
-daily.Position = UDim2.new(0.5, -320, 0.5, -150)
+daily.AnchorPoint = Vector2.new(0.5, 0.5)
+daily.Position = UDim2.new(0.5, 0, 0.5, 0)
+Config.fitToScreen(daily, 640, 300)
 daily.BackgroundColor3 = PANEL
 daily.Visible = false
 daily.ZIndex = 5
@@ -613,7 +672,6 @@ local function renderChallenges()
 		fill.Parent = bar
 		corner(fill, 4)
 	end
-	tracker.Visible = #list > 0
 end
 local function renderStreak()
 	local s = player:GetAttribute("WinStreak") or 0
@@ -624,7 +682,8 @@ player:GetAttributeChangedSignal("WinStreak"):Connect(renderStreak)
 renderChallenges()
 renderStreak()
 
--- in the main menu the tracker sits lower so it doesn't cover the menu panels
+-- in the main menu the tracker sits lower; it hides whenever a window is open (so it never covers
+-- buttons like the Shop's close X), and on phones it stays out of the way of the touch buttons while playing
 local function place()
 	local inMenu = player:GetAttribute("InMenu") == true
 	tracker.Position = inMenu and UDim2.new(1, -262, 1, -190) or UDim2.new(1, -262, 0, 116)
@@ -632,3 +691,33 @@ local function place()
 end
 player:GetAttributeChangedSignal("InMenu"):Connect(place)
 place()
+local WINDOWS = {
+	{"MenuHUD", "MenuPanel"}, {"MenuHUD", "Results"}, {"ShopHUD", "ShopWindow"}, {"ShopHUD", "PassWindow"},
+	{"ProgressionHUD", "PerksWindow"}, {"TutorialHUD", "Card"}, {"FxHUD", "DailyPopup"},
+}
+local function windowOpen()
+	local pg = player:FindFirstChild("PlayerGui")
+	if not pg then return false end
+	for _, w in ipairs(WINDOWS) do
+		local g = pg:FindFirstChild(w[1])
+		local f = g and g:FindFirstChild(w[2], true)
+		if f and f:IsA("GuiObject") and f.Visible and (not g:IsA("ScreenGui") or g.Enabled) then return true end
+	end
+	return false
+end
+task.spawn(function()
+	while true do
+		task.wait(0.2)
+		local hasList = (player:GetAttribute("Challenges") or "[]") ~= "[]"
+		local phonePlaying = Config.isTouch() and player:GetAttribute("InMenu") ~= true
+		local hide = windowOpen() or phonePlaying or mvpGui.Visible
+		tracker.Visible = hasList and not hide
+		streak.Visible = not hide
+		-- small screens: shrink the tracker too
+		local cam = workspace.CurrentCamera
+		local s = tracker:FindFirstChild("FitScale") or Instance.new("UIScale")
+		s.Name = "FitScale"
+		s.Parent = tracker
+		s.Scale = cam and math.clamp(cam.ViewportSize.Y / 720, 0.6, 1) or 1
+	end
+end)

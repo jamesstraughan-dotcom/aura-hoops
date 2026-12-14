@@ -41,6 +41,17 @@ local function setInMenu(player, inMenu)
 			character:PivotTo(MENU_SPOT)
 		else
 			CollectionService:AddTag(character, "HoopsActor")
+			-- walk on in your own half, facing the hoop you attack (not the stands)
+			local hoops = workspace:FindFirstChild("AuraHoopsCourt") and workspace.AuraHoopsCourt:FindFirstChild("Hoops")
+			local attack = ({Purple = "HoopSouth", Gold = "HoopNorth"})[player.Team and player.Team.Name or ""]
+			local rim = hoops and attack and hoops:FindFirstChild(attack) and hoops[attack]:FindFirstChild("RimCenter")
+			if rim then
+				local centre = Vector3.new(0, 0, 0)
+				local toRim = (rim.Position - centre) * Vector3.new(1, 0, 1)
+				toRim = toRim.Magnitude > 0.1 and toRim.Unit or Vector3.zAxis
+				local spot = centre - toRim * 8 + Vector3.new(math.random(-8, 8), 4, 0)
+				character:PivotTo(CFrame.lookAt(spot, Vector3.new(rim.Position.X, spot.Y, rim.Position.Z)))
+			end
 		end
 	end
 end
@@ -125,7 +136,7 @@ end
 local function ticketValue(party, t)
 	local ids = {}
 	for _, m in ipairs(party.members) do table.insert(ids, m.UserId) end
-	return {ids = ids, mmr = partyMMR(party, t.playlist), job = game.JobId, t = t.created}
+	return {ids = ids, mmr = partyMMR(party, t.playlist), job = game.JobId, t = t.created, botsNow = t.botsNow or nil}
 end
 
 function cancelTicket(party, reason)
@@ -141,17 +152,26 @@ function cancelTicket(party, reason)
 	end
 end
 
-local function startTicket(party, mode, playlist)
+local function startTicket(party, mode, playlist, botsNow)
 	local size = Config.PLAYLIST_SIZE[playlist]
 	if not size or (mode ~= "Ranked" and mode ~= "Unranked") then return end
 	if #party.members > size then
 		LobbyUpdate:FireClient(party.leader, {type = "toast", text = "Your party is too big for " .. playlist})
 		return
 	end
+	if mode == "Ranked" then
+		for _, m in ipairs(party.members) do
+			if (m:GetAttribute("Level") or 1) < Config.RANKED_MIN_LEVEL then
+				LobbyUpdate:FireClient(party.leader, {type = "toast", text = "Ranked unlocks at Level " .. Config.RANKED_MIN_LEVEL .. (m == party.leader and "" or (" (" .. m.DisplayName .. " isn't there yet)"))})
+				return
+			end
+		end
+	end
 	if party.ticket then cancelTicket(party) end
 	local now = os.time()
 	local key = string.format("%012d_%s", now, party.id)
-	party.ticket = {key = key, mode = mode, playlist = playlist, created = now, started = workspace:GetServerTimeNow()}
+	party.ticket = {key = key, mode = mode, playlist = playlist, created = now, started = workspace:GetServerTimeNow(),
+		botsNow = (mode == "Unranked" and botsNow == true) or nil}
 	local ok, err = pcall(function()
 		queueMap(mode, playlist):SetAsync(key, ticketValue(party, party.ticket), 120)
 	end)
@@ -171,6 +191,33 @@ task.spawn(function()
 			local t = party.ticket
 			if t then
 				pcall(function() queueMap(t.mode, t.playlist):SetAsync(t.key, ticketValue(party, t), 120) end)
+			end
+		end
+	end
+end)
+
+-- tell searching players how many others are searching the same mode (every 5 seconds)
+task.spawn(function()
+	while true do
+		task.wait(5)
+		local counted = {}
+		for _, party in pairs(parties) do
+			local t = party.ticket
+			if t then
+				local id = t.mode .. "|" .. t.playlist
+				if counted[id] == nil then
+					local ok, raw = pcall(function() return queueMap(t.mode, t.playlist):GetRangeAsync(Enum.SortDirection.Ascending, 100) end)
+					local n = 0
+					if ok and raw then
+						for _, item in ipairs(raw) do
+							if type(item.value) == "table" and item.value.ids and not item.value.claimed then n += #item.value.ids end
+						end
+					end
+					counted[id] = n
+				end
+				for _, m in ipairs(party.members) do
+					LobbyUpdate:FireClient(m, {type = "queueCount", count = counted[id], mode = t.mode})
+				end
 			end
 		end
 	end
@@ -322,7 +369,7 @@ local function runMatchmaker(mode, playlist)
 	local full = #teams.Purple == size and #teams.Gold == size
 	local withBots = false
 	if not full then
-		if mode == "Unranked" and waited >= Config.UNRANKED_BOT_WAIT then
+		if mode == "Unranked" and (waited >= Config.UNRANKED_BOT_WAIT or anchor.value.botsNow) then
 			withBots = true
 		else
 			return
@@ -391,6 +438,18 @@ Players.PlayerAdded:Connect(function(player)
 		end
 	end
 	if not joined then newParty(player) end
+	-- pressed PLAY AGAIN at the end of a match: start searching the same mode straight away
+	local ok, join = pcall(function() return player:GetJoinData() end)
+	local again = ok and join and type(join.TeleportData) == "table" and join.TeleportData.requeue
+	if type(again) == "table" and type(again.mode) == "string" and type(again.playlist) == "string" then
+		task.delay(3, function()
+			local party = partyOf[player]
+			if player.Parent and party and party.leader == player and not party.ticket then
+				startTicket(party, again.mode, again.playlist)
+				LobbyUpdate:FireClient(player, {type = "toast", text = "Searching for your next game..."})
+			end
+		end)
+	end
 end)
 
 Players.PlayerRemoving:Connect(function(player)
@@ -406,16 +465,37 @@ local lastInvite = {}
 LobbyAction.OnServerEvent:Connect(function(player, msg)
 	if type(msg) ~= "table" or type(msg.action) ~= "string" then return end
 	local a = msg.action
+	if a == "playAgain" then
+		-- remembered for the end-of-match teleport (match servers) or queued right now (Studio)
+		player:SetAttribute("PlayAgain", true)
+		if not IS_MATCH_SERVER then
+			local party = partyOf[player]
+			local mode, playlist = msg.mode, msg.playlist
+			if party and party.leader == player and type(mode) == "string" and type(playlist) == "string" then
+				startTicket(party, mode, playlist, mode == "Unranked")
+			end
+		end
+		return
+	end
 	if IS_MATCH_SERVER then return end
 	local party = partyOf[player]
 	if a == "freeplay" then
+		-- keep the hub court playable: matches get their own server and court, so this one has a cap
+		local onCourt = 0
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= player and p:GetAttribute("InMenu") == false then onCourt += 1 end
+		end
+		if onCourt >= Config.FREE_PLAY_MAX then
+			LobbyUpdate:FireClient(player, {type = "toast", text = "The court is full! Hit PLAY > VS BOTS for your own court"})
+			return
+		end
 		if party and party.ticket then cancelTicket(party) end
 		setInMenu(player, false)
 	elseif a == "menu" then
 		setInMenu(player, true)
 	elseif a == "queue" then
 		if party and party.leader == player then
-			startTicket(party, msg.mode, msg.playlist)
+			startTicket(party, msg.mode, msg.playlist, msg.botsNow == true)
 		else
 			LobbyUpdate:FireClient(player, {type = "toast", text = "Only the party leader can start a search"})
 		end

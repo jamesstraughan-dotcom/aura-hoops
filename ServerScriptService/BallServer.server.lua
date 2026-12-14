@@ -21,6 +21,19 @@ local ScoredEvent = remotes:WaitForChild("Scored")
 local ShotResultEvent = remotes:WaitForChild("ShotResult")
 local GameFx = remotes:WaitForChild("GameFx")
 local CrossoverEvent = remotes:WaitForChild("Crossover")
+-- newer remotes are created here so nothing has to be added by hand in Studio
+local function remote(name)
+	local r = remotes:FindFirstChild(name)
+	if not r then
+		r = Instance.new("RemoteEvent")
+		r.Name = name
+		r.Parent = remotes
+	end
+	return r
+end
+local BlockEvent = remote("Block")
+local MoveEvent = remote("Move")   -- skill moves: "stepback" or "spin"
+local TauntEvent = remote("Taunt")
 
 -- CUSTOM ANIMATIONS (made in Blender; the editable keyframes are in ServerStorage > AnimSaves)
 -- After you publish one (right-click it in AnimSaves > Save to Roblox), paste its ID here, e.g. "rbxassetid://1234567890".
@@ -145,8 +158,22 @@ local function playPowerDunk(character)
 	return track
 end
 
+-- REWARDS ONLY COUNT IN REAL GAMES: in Free Play you need someone on the other team,
+-- otherwise it's practice (no XP, cash, challenge progress or leaderboard points) so nobody can farm alone.
+local function rewardsOn(character)
+	if ReplicatedStorage:GetAttribute("MatchMode") ~= "Free Play" then return true end
+	local myTeam = character and character:GetAttribute("Team")
+	if not myTeam then return false end
+	for _, other in ipairs(CollectionService:GetTagged("HoopsActor")) do
+		local t = other:GetAttribute("Team")
+		if other.Parent and t and t ~= myTeam then return true end
+	end
+	return false
+end
+
 -- cash and daily challenge progress for real players
 local function stat(character, name, amount)
+	if not rewardsOn(character) then return end
 	local player = character and Players:GetPlayerFromCharacter(character)
 	local s = ServerStorage:FindFirstChild("AddStat")
 	if player and s then s:Fire(player, name, amount or 1) end
@@ -210,7 +237,16 @@ local function updateJumbotron()
 	for _, g in ipairs(box:GetChildren()) do
 		if g:IsA("SurfaceGui") then
 			local info = g:FindFirstChild("Info", true)
-			if info then info.Text = text end
+			if info then
+				info.Text = text
+				-- keep the text off the screen's edges so neighbouring faces don't run together
+				if not info:GetAttribute("Padded") then
+					info:SetAttribute("Padded", true)
+					info.Size = UDim2.new(info.Size.X.Scale * 0.84, info.Size.X.Offset, info.Size.Y.Scale, info.Size.Y.Offset)
+					info.Position = UDim2.new(info.Position.X.Scale + info.Size.X.Scale * 0.095, info.Position.X.Offset, info.Position.Y.Scale, info.Position.Y.Offset)
+					if info:IsA("TextLabel") then info.TextScaled = true end
+				end
+			end
 		end
 	end
 end
@@ -294,6 +330,7 @@ end
 
 -- give XP to a real player (bots don't level up)
 local function xp(character, amount, reason)
+	if not rewardsOn(character) then return end
 	local player = character and Players:GetPlayerFromCharacter(character)
 	if player and AwardXP then AwardXP:Fire(player, amount, reason) end
 end
@@ -332,7 +369,7 @@ local function addPoints(character, pts)
 		local ls = player:FindFirstChild("leaderstats")
 		if ls then ls.Points.Value += pts end
 		local addStat = ServerStorage:FindFirstChild("AddStat")
-		if addStat then addStat:Fire(player, "TotalPoints", pts) end
+		if addStat and rewardsOn(character) then addStat:Fire(player, "TotalPoints", pts) end
 	else
 		character:SetAttribute("Points", (character:GetAttribute("Points") or 0) + pts)
 	end
@@ -359,9 +396,19 @@ local assistFrom, assistTo, assistTime = nil, nil, 0 -- the last completed pass,
 local noGrabUntil = 0 -- nobody can grab a shot just after it leaves the hand
 local chargeStart = nil
 local lastShotKind = "shot" -- "green", "dunk" or "shot": what the last basket was, for the effects
+local lastDunkContested = false
+local alleyTo = nil -- the teammate an alley-oop lob is meant for
+local lastScoredAt = {} -- for taunts
+local tauntReady = {}
+local dunk -- defined below
+local rimDistance -- defined below
+local dunking = {} -- characters in the middle of a dunk
+local blockReadyAt = {}
 
 -- is a defender standing right on this player?
+local openLookUntil = {} -- step-back or euro step: the next shot or dunk counts as open
 local function contestedBy(character, root)
+	if (openLookUntil[character] or 0) > os.clock() then return false end
 	for _, other in ipairs(CollectionService:GetTagged("HoopsActor")) do
 		if other ~= character and teamOf(other) and teamOf(other) ~= teamOf(character) and not other:GetAttribute("Knocked") then
 			local r = other:FindFirstChild("HumanoidRootPart")
@@ -375,16 +422,13 @@ end
 local shotTracks = {} -- character -> {track = AnimationTrack, released = bool}
 local SHOT_BALL_OFFSET = Vector3.new(-0.2, 0.75, -0.35) -- while a shot animation plays, the ball rides just above the shooting hand
 
--- shot meter (the player script uses the same numbers to draw the bar)
-local METER_TIME = 0.7
-local GREEN_CENTER = 0.9
-local function greenHalfWidth(distance)
-	if distance <= 10 then return 0.06 end
-	if distance <= 25 then return 0.06 - (distance - 10) / 15 * 0.03 end
-	return math.max(0.01, 0.03 - (distance - 25) * 0.001)
-end
-local SLIGHT_WIDTH = 0.04
-local SLIGHT_MAKE_CHANCE = 0.2
+-- shot meter (shared with the player script through HoopsConfig, so the bar always matches)
+local METER_TIME = Config.METER_TIME
+local GREEN_CENTER = Config.GREEN_CENTER
+local greenHalfWidth = Config.greenHalfWidth
+local SLIGHT_WIDTH = Config.SLIGHT_WIDTH
+-- how far the player's own timing may differ from what the server measured (network lag)
+local CLIENT_TIMING_SLACK = 0.25
 local function rangeFactor(distance)
 	if distance <= 26 then return 1 end
 	if distance <= 42 then return 1 - (distance - 26) / 16 * 0.5 end
@@ -400,6 +444,7 @@ local function release()
 	if holder then stopDribbleAnim(holder) end
 	holder = nil
 	chargeStart = nil
+	ball:SetAttribute("Charging", nil)
 	ball.Massless = false
 	ball.CanCollide = true
 	ball:SetAttribute("Holder", nil)
@@ -421,10 +466,13 @@ local function giveBall(character)
 			xp(character, Config.XP.Interception, "Interception!")
 			stat(character, "Ch_Steals", 1)
 			box(character, "stl")
-			GameFx:FireAllClients("steal", {name = character.Name, kind = "INTERCEPTED!"})
+			GameFx:FireAllClients("steal", {name = character.Name, kind = "INTERCEPTED!", feed = "picked off the pass!"})
 		end
 		passFrom, passTo = nil, nil
 	end
+	-- catching an alley-oop lob near the rim: slam it straight away
+	local catchAlley = alleyTo == character
+	alleyTo = nil
 	holder = character
 	shotScored = true -- once someone has the ball, the last shot is over
 	protectedUntil[character] = os.clock() + math.max(PROTECT_TIME, Config.STEAL_IMMUNITY)
@@ -440,6 +488,10 @@ local function giveBall(character)
 	weld.Parent = ball
 	ball:SetAttribute("Holder", character.Name)
 	ball:SetAttribute("HolderTeam", teamOf(character))
+	if catchAlley and rimDistance and rimDistance(character) <= Config.ALLEY_RANGE + 3 and dunk then
+		GameFx:FireAllClients("alley", {name = character.Name})
+		task.spawn(dunk, character)
+	end
 end
 
 local kickoffId = 0 -- bumping this cancels a restart that is waiting
@@ -447,6 +499,7 @@ local function resetBall()
 	kickoffId += 1
 	release()
 	passFrom, passTo = nil, nil
+	alleyTo = nil
 	ball.CFrame = CFrame.new(BALL_HOME)
 	ball.AssemblyLinearVelocity = Vector3.zero
 	ball.AssemblyAngularVelocity = Vector3.zero
@@ -533,11 +586,19 @@ local function targetHoop(character, root)
 	return target.RimCenter.Position
 end
 
+-- how far this character is from the rim it attacks (flat)
+rimDistance = function(c)
+	local root = getParts(c)
+	if not root then return math.huge end
+	return ((targetHoop(c, root) - root.Position) * Vector3.new(1, 0, 1)).Magnitude
+end
+
 -- CONTEXTUAL SHOT ANIMATIONS: the jump shot you get depends on how close the nearest defender is
 -- when the shot starts, and on whether you are behind the 3-point line.
 local SHOT_TIGHT_RANGE = Config.CONTEST_RANGE -- defender this close: fadeaway (the same range that makes a shot "Contested")
 local SHOT_CLOSING_RANGE = 10                 -- defender this close: quick release
 local function nearestDefender(character, root)
+	if (openLookUntil[character] or 0) > os.clock() then return math.huge end
 	local best = math.huge
 	for _, other in ipairs(CollectionService:GetTagged("HoopsActor")) do
 		if other ~= character and teamOf(other) and teamOf(other) ~= teamOf(character) and not other:GetAttribute("Knocked") then
@@ -592,6 +653,7 @@ end
 shoot = function(character, holdTime)
 	local root = getParts(character)
 	if not root then return end
+	local player0 = Players:GetPlayerFromCharacter(character)
 	local rim = targetHoop(character, root)
 
 	releaseShotAnim(character)
@@ -616,20 +678,21 @@ shoot = function(character, holdTime)
 
 	local timing = holdTime / METER_TIME
 	local diff = timing - GREEN_CENTER
-	local half = greenHalfWidth(distance) * Effects.greenMultiplier(perk(character, "Accuracy"))
+	local level = player0 and player0:GetAttribute("Level") or 10
+	local half = greenHalfWidth(distance) * Effects.greenMultiplier(perk(character, "Accuracy")) * Config.rookieAssist(level)
 	-- a defender right on you makes the shot much harder
 	local contested = contestedBy(character, root)
-	if contested then half *= 0.55 end
+	if contested then half *= 0.6 end
 	local grade, makeChance
 	if math.abs(diff) <= half then
 		grade = "GREEN!"
 		makeChance = 1
 	elseif math.abs(diff) <= half + SLIGHT_WIDTH then
 		grade = (diff < 0 and "Slightly Early" or "Slightly Late") .. (contested and " (Contested)" or "")
-		makeChance = (SLIGHT_MAKE_CHANCE + Effects.slightMakeBonus(perk(character, "Accuracy"))) * (contested and 0.5 or 1)
+		makeChance = (Config.slightMakeChance(distance) + Effects.slightMakeBonus(perk(character, "Accuracy"))) * (contested and 0.5 or 1)
 	else
-		grade = diff < 0 and "Very Early" or "Very Late"
-		makeChance = 0
+		grade = (diff < 0 and "Very Early" or "Very Late") .. (contested and " (Contested)" or "")
+		makeChance = Config.offMakeChance(distance) * (contested and 0.5 or 1)
 	end
 	makeChance *= rangeFactor(distance - Effects.rangeBonus(perk(character, "Range")))
 	local made = math.random() < makeChance
@@ -677,14 +740,13 @@ shoot = function(character, holdTime)
 end
 
 -- DUNKS: start a shot close to the rim and you slam it instead
-local dunking = {}
 local function canDunk(character)
 	local root = getParts(character)
 	if not root then return false end
 	local rim = targetHoop(character, root)
 	return ((rim - root.Position) * Vector3.new(1, 0, 1)).Magnitude <= Config.DUNK_RANGE
 end
-local function dunk(character)
+dunk = function(character)
 	local root = getParts(character)
 	if not root or holder ~= character or dunking[character] then return end
 	dunking[character] = true
@@ -694,7 +756,8 @@ local function dunk(character)
 	local flat = (rim - root.Position) * Vector3.new(1, 0, 1)
 	local forward = flat.Magnitude > 0.1 and flat.Unit or root.CFrame.LookVector * Vector3.new(1, 0, 1)
 	local contested = contestedBy(character, root)
-	local made = math.random() < (contested and Config.DUNK_MAKE_CONTESTED or Config.DUNK_MAKE)
+	local openMake = character:GetAttribute("BotDunk") or Config.DUNK_MAKE -- bots have a make rate for their difficulty
+	local made = math.random() < (contested and math.min(openMake, Config.DUNK_MAKE_CONTESTED) or openMake)
 	GameFx:FireAllClients("dunkStart", {name = character.Name})
 	local startPos = root.Position
 	local hang = rim - forward * 1.7 + Vector3.new(0, -1.2, 0)
@@ -735,6 +798,7 @@ local function dunk(character)
 	pickupBlockedUntil[character] = os.clock() + 1
 	lastShooter = character
 	lastShotKind = "dunk"
+	lastDunkContested = contested
 	shotPoints = 2
 	noGrabUntil = os.clock() + 0.5
 	bump("Shots")
@@ -758,29 +822,17 @@ end
 
 -- CROSSOVER: a quick side-step. Defenders close by can get their ankles broken.
 local crossoverReady = {}
-local function crossover(character, direction)
-	if holder ~= character or chargeStart then return false end
-	if (crossoverReady[character] or 0) > os.clock() then return false end
-	crossoverReady[character] = os.clock() + Config.CROSSOVER_COOLDOWN
-	local root = getParts(character)
-	if not root then return false end
-	protectedUntil[character] = math.max(protectedUntil[character] or 0, os.clock() + 0.7)
-	crossoverUntil[character] = os.clock() + 0.45 -- dribble anim pauses for the side-step, then resumes
-	if not Players:GetPlayerFromCharacter(character) then
-		local side = root.CFrame.RightVector * (direction or 1)
-		root.AssemblyLinearVelocity = side * 45 + root.CFrame.LookVector * 10
-	end
-	GameFx:FireAllClients("crossover", {name = character.Name})
-	-- ankle breaker
+-- ANKLE BREAKER: a defender close by can fall over (crossover and spin move)
+local function ankleCheck(character, root, chance)
 	for _, other in ipairs(getActors()) do
 		if other ~= character and teamOf(other) ~= teamOf(character) and not other:GetAttribute("Knocked") then
 			local r = getParts(other)
-			if r and (r.Position - root.Position).Magnitude < 7 and math.random() < Config.ANKLE_BREAK_CHANCE then
+			if r and (r.Position - root.Position).Magnitude < 7 and math.random() < chance then
 				other:SetAttribute("Knocked", true)
 				pickupBlockedUntil[other] = os.clock() + 1.4
 				local p = Players:GetPlayerFromCharacter(other)
 				if p then
-					KnockedEvent:FireClient(p, root.CFrame.RightVector * 0.4, 1.4)
+					KnockedEvent:FireClient(p, root.CFrame.RightVector * 0.4, 1.4, "ankles")
 				else
 					local hum = other:FindFirstChildOfClass("Humanoid")
 					if hum then hum.PlatformStand = true end
@@ -801,13 +853,83 @@ local function crossover(character, direction)
 			end
 		end
 	end
+end
+
+local function crossover(character, direction)
+	if holder ~= character or chargeStart then return false end
+	if (crossoverReady[character] or 0) > os.clock() then return false end
+	crossoverReady[character] = os.clock() + Config.CROSSOVER_COOLDOWN
+	local root = getParts(character)
+	if not root then return false end
+	protectedUntil[character] = math.max(protectedUntil[character] or 0, os.clock() + 0.7)
+	crossoverUntil[character] = os.clock() + 0.45 -- dribble anim pauses for the side-step, then resumes
+	-- close to the rim it becomes a EURO STEP: a zig-zag that gets you an open dunk or layup
+	local euro = rimDistance(character) <= Config.EURO_RANGE
+	if euro then openLookUntil[character] = os.clock() + 1.3 end
+	if not Players:GetPlayerFromCharacter(character) then
+		local side = root.CFrame.RightVector * (direction or 1)
+		root.AssemblyLinearVelocity = side * 45 + root.CFrame.LookVector * (euro and 25 or 10)
+	end
+	GameFx:FireAllClients(euro and "euro" or "crossover", {name = character.Name})
+	if not euro then ankleCheck(character, root, Config.ANKLE_BREAK_CHANCE) end
+	return true
+end
+
+-- STEP-BACK: hop back to make space. Your next shot (in about a second) can't be contested.
+local moveReady = {}
+local function stepBack(character)
+	if holder ~= character or chargeStart or dunking[character] then return false end
+	if (moveReady[character] or 0) > os.clock() then return false end
+	local root = getParts(character)
+	if not root then return false end
+	moveReady[character] = os.clock() + Config.MOVE_COOLDOWN
+	openLookUntil[character] = os.clock() + 1.3
+	protectedUntil[character] = math.max(protectedUntil[character] or 0, os.clock() + 0.5)
+	crossoverUntil[character] = os.clock() + 0.35
+	if not Players:GetPlayerFromCharacter(character) then
+		local away = (root.Position - targetHoop(character, root)) * Vector3.new(1, 0, 1)
+		away = away.Magnitude > 0.1 and away.Unit or -root.CFrame.LookVector
+		root.AssemblyLinearVelocity = away * 40 + Vector3.new(0, 8, 0)
+	end
+	GameFx:FireAllClients("stepback", {name = character.Name})
+	return true
+end
+
+-- SPIN MOVE: spin past your defender. Safe from steals while spinning, and it can break ankles.
+local function spinMove(character)
+	if holder ~= character or chargeStart or dunking[character] then return false end
+	if (moveReady[character] or 0) > os.clock() then return false end
+	local root = getParts(character)
+	if not root then return false end
+	moveReady[character] = os.clock() + Config.MOVE_COOLDOWN
+	protectedUntil[character] = math.max(protectedUntil[character] or 0, os.clock() + 0.8)
+	crossoverUntil[character] = os.clock() + 0.45
+	if not Players:GetPlayerFromCharacter(character) then
+		-- bots: push towards the hoop and turn a full circle
+		local toRim = (targetHoop(character, root) - root.Position) * Vector3.new(1, 0, 1)
+		toRim = toRim.Magnitude > 0.1 and toRim.Unit or root.CFrame.LookVector
+		root.AssemblyLinearVelocity = toRim * 38
+		task.spawn(function()
+			local hum = character:FindFirstChildOfClass("Humanoid")
+			if hum then hum.AutoRotate = false end
+			for i = 1, 10 do
+				if not character.Parent then break end
+				local r = character:FindFirstChild("HumanoidRootPart")
+				if r then r.CFrame = r.CFrame * CFrame.Angles(0, math.rad(36), 0) end
+				task.wait(0.035)
+			end
+			if hum then hum.AutoRotate = true end
+		end)
+	end
+	GameFx:FireAllClients("spin", {name = character.Name})
+	ankleCheck(character, root, Config.SPIN_ANKLE_CHANCE)
 	return true
 end
 
 -- PASSING: throw to the teammate you're facing (or the closest one)
 local function pass(character)
-	if holder ~= character or chargeStart then return false end
-	if (passReadyAt[character] or 0) > os.clock() then return false end
+	if holder ~= character or chargeStart then return false, "busy" end
+	if (passReadyAt[character] or 0) > os.clock() then return false, "cooldown" end
 	local root = getParts(character)
 	if not root then return false end
 	local myTeam = teamOf(character)
@@ -826,15 +948,18 @@ local function pass(character)
 			end
 		end
 	end
-	if not best then return false end
+	if not best then return false, "nobody" end
 	local targetRoot = getParts(best)
 	passReadyAt[character] = os.clock() + PASS_COOLDOWN
 
+	-- ALLEY-OOP: a teammate right by the rim and you're out on the court = a lob they slam home
+	local alley = rimDistance(best) <= Config.ALLEY_RANGE and rimDistance(character) >= 12
 	release()
 	pickupBlockedUntil[character] = os.clock() + 0.5
 	local start = root.Position + Vector3.new(0, 1, 0)
 	local distance = ((targetRoot.Position - start) * Vector3.new(1, 0, 1)).Magnitude
 	local flightTime = (0.15 + distance * 0.008) * Effects.passSpeed(perk(character, "Passing"))
+	if alley then flightTime = math.max(0.55, flightTime * 1.5) end -- a higher lob
 	-- lead the pass: aim where the teammate will be
 	local lead = targetRoot.AssemblyLinearVelocity * Vector3.new(1, 0, 1) * flightTime
 	local target = targetRoot.Position + lead + Vector3.new(0, 0.5, 0)
@@ -845,8 +970,10 @@ local function pass(character)
 	ball.AssemblyAngularVelocity = Vector3.zero
 	serverOwnsBall()
 	passFrom, passTo = character, best
+	alleyTo = alley and best or nil
 	shotScored = true
 	bump("Passes")
+	if alley then GameFx:FireAllClients("lob", {name = character.Name, to = best.Name}) end
 	return true
 end
 
@@ -1002,10 +1129,11 @@ RunService.Heartbeat:Connect(function()
 					if shotPoints == 3 then stat(lastShooter, "Ch_Threes", 1) end
 					if lastShotKind == "dunk" then stat(lastShooter, "Ch_Dunks", 1) end
 					celebrate(lastShooter, shotPoints)
+					lastScoredAt[lastShooter] = os.clock()
 				end
 				GameFx:FireAllClients("score", {
 					name = lastShooter and lastShooter.Name, team = lastShooter and teamOf(lastShooter),
-					pts = shotPoints, kind = lastShotKind, pos = rim,
+					pts = shotPoints, kind = lastShotKind, pos = rim, contested = lastShotKind == "dunk" and lastDunkContested or nil,
 				})
 				-- the other team restarts from the centre
 				local scorer = lastShooter and teamOf(lastShooter)
@@ -1038,13 +1166,13 @@ local function tackle(character)
 	-- someone who just got the ball can't be tackled straight away
 	if (protectedUntil[holder] or 0) > os.clock() then return false end
 	-- not every tackle works: a missed tackle makes you stumble
-	local successChance = math.clamp(TACKLE_SUCCESS + Effects.physicalityTackle(perk(character, "Physicality")) - Effects.dribbleProtect(perk(holder, "Dribbling")), 0.15, 0.85)
+	local successChance = math.clamp((character:GetAttribute("BotTackle") or TACKLE_SUCCESS) + Effects.physicalityTackle(perk(character, "Physicality")) - Effects.dribbleProtect(perk(holder, "Dribbling")), 0.15, 0.85)
 	if math.random() > successChance then
 		bump("TacklesMissed")
 		character:SetAttribute("Knocked", true)
 		pickupBlockedUntil[character] = os.clock() + MISS_STUMBLE
 		local p = Players:GetPlayerFromCharacter(character)
-		if p then KnockedEvent:FireClient(p, -myRoot.CFrame.LookVector * 0.3, MISS_STUMBLE) end
+		if p then KnockedEvent:FireClient(p, -myRoot.CFrame.LookVector * 0.3, MISS_STUMBLE, "miss") end
 		task.delay(MISS_STUMBLE, function() if character.Parent then character:SetAttribute("Knocked", nil) end end)
 		return false
 	end
@@ -1059,7 +1187,7 @@ local function tackle(character)
 	xp(character, Config.XP.Steal, "Steal!")
 	stat(character, "Ch_Steals", 1)
 	box(character, "stl")
-	GameFx:FireAllClients("steal", {name = character.Name, kind = "STOLEN!"})
+	GameFx:FireAllClients("steal", {name = character.Name, kind = "STOLEN!", feed = "stole the ball from " .. Config.displayName(victim) .. "!"})
 	pickupBlockedUntil[victim] = os.clock() + knockTime
 	victim:SetAttribute("Knocked", true)
 	local victimPlayer = Players:GetPlayerFromCharacter(victim)
@@ -1090,19 +1218,96 @@ end
 -- PLAYER INPUT
 local function charOf(player) return player.Character end
 
-ShootEvent.OnServerEvent:Connect(function(player, action)
+
+local function startCharge(c)
+	chargeStart = os.clock()
+	ball:SetAttribute("Charging", true)
+	startShotAnim(c)
+end
+
+-- action "start": the player's screen says whether it showed a dunk or a shot meter (intent).
+-- We follow that unless it's clearly wrong, so the screen and the result always agree.
+-- action "release": `clientHold` is how long the player held the button, timed on their device
+-- (so lag doesn't change it). We only trust it if it's close to what the server measured.
+ShootEvent.OnServerEvent:Connect(function(player, action, value)
 	local c = charOf(player)
 	if not c or holder ~= c then return end
 	if action == "start" then
-		if dunking[c] then return end
-		if canDunk(c) then task.spawn(dunk, c) return end
-		if not chargeStart then
-			chargeStart = os.clock()
-			startShotAnim(c)
+		if dunking[c] or chargeStart then return end
+		local d = rimDistance(c)
+		local wantsDunk
+		if value == "dunk" then
+			wantsDunk = d <= Config.DUNK_RANGE + Config.DUNK_TOLERANCE
+		elseif value == "shot" then
+			wantsDunk = d < Config.DUNK_RANGE - Config.DUNK_TOLERANCE
+		else
+			wantsDunk = d <= Config.DUNK_RANGE
 		end
+		if wantsDunk then task.spawn(dunk, c) return end
+		if value == "dunk" then return end -- their screen expected a dunk but they're too far: do nothing rather than fire a surprise shot
+		startCharge(c)
 	elseif action == "release" and chargeStart and not dunking[c] then
-		shoot(c, os.clock() - chargeStart)
+		local serverHold = os.clock() - chargeStart
+		local hold = serverHold
+		if type(value) == "number" and value == value then
+			hold = math.clamp(value, serverHold - CLIENT_TIMING_SLACK, serverHold + CLIENT_TIMING_SLACK)
+		end
+		shoot(c, math.max(0, hold))
 	end
+end)
+
+-- BLOCKING: jump at a shooter who is lining up a jump shot. Works for players and bots.
+local function block(character)
+	if (blockReadyAt[character] or 0) > os.clock() then return false end
+	blockReadyAt[character] = os.clock() + Config.BLOCK_COOLDOWN
+	if character:GetAttribute("Knocked") then return false end
+	local shooter = holder
+	if not shooter or shooter == character or not chargeStart or dunking[shooter] then return false end
+	if teamOf(shooter) and teamOf(shooter) == teamOf(character) then return false end
+	local myRoot = getParts(character)
+	local theirRoot = getParts(shooter)
+	if not myRoot or not theirRoot then return false end
+	if (myRoot.Position - theirRoot.Position).Magnitude > Config.BLOCK_RANGE then return false end
+	if math.random() > Config.BLOCK_CHANCE then return false end
+	-- swatted! the ball flies away from the blocker
+	release()
+	pickupBlockedUntil[shooter] = os.clock() + 0.8
+	local away = (theirRoot.Position - myRoot.Position) * Vector3.new(1, 0, 1)
+	away = away.Magnitude > 0.1 and away.Unit or theirRoot.CFrame.LookVector * -1
+	ball.CFrame = CFrame.new(theirRoot.Position + Vector3.new(0, 3, 0) + away)
+	ball.AssemblyLinearVelocity = away * 22 + Vector3.new(0, 12, 0)
+	ball.AssemblyAngularVelocity = Vector3.zero
+	serverOwnsBall()
+	noGrabUntil = os.clock() + 0.3
+	shotScored = true
+	passFrom, passTo = nil, nil
+	bump("Blocks")
+	xp(character, Config.XP.Block, "BLOCKED!")
+	box(character, "blk")
+	local sp = Players:GetPlayerFromCharacter(shooter)
+	if sp then ShotResultEvent:FireClient(sp, "BLOCKED!", 0, 0) end
+	GameFx:FireAllClients("block", {name = character.Name, victim = shooter.Name, pos = theirRoot.Position})
+	return true
+end
+MoveEvent.OnServerEvent:Connect(function(player, kind)
+	local c = charOf(player)
+	if not c then return end
+	if kind == "stepback" then stepBack(c) elseif kind == "spin" then spinMove(c) end
+end)
+-- TAUNT: only right after you score, a few seconds apart, and only our own fixed phrases
+TauntEvent.OnServerEvent:Connect(function(player, index)
+	local c = charOf(player)
+	if not c or type(index) ~= "number" then return end
+	local text = Config.TAUNTS[math.floor(index)]
+	if not text then return end
+	if os.clock() - (lastScoredAt[c] or -100) > Config.TAUNT_WINDOW then return end
+	if (tauntReady[c] or 0) > os.clock() then return end
+	tauntReady[c] = os.clock() + 2.5
+	GameFx:FireAllClients("taunt", {name = c.Name, text = text})
+end)
+BlockEvent.OnServerEvent:Connect(function(player)
+	local c = charOf(player)
+	if c and holder ~= c then block(c) end
 end)
 CrossoverEvent.OnServerEvent:Connect(function(player)
 	local c = charOf(player)
@@ -1114,7 +1319,11 @@ TackleEvent.OnServerEvent:Connect(function(player)
 end)
 PassEvent.OnServerEvent:Connect(function(player)
 	local c = charOf(player)
-	if c then pass(c) end
+	if not c or holder ~= c then return end
+	local ok, why = pass(c)
+	if not ok and why == "nobody" then
+		GameFx:FireClient(player, "toast", {text = "No open teammate to pass to"})
+	end
 end)
 
 -- BOTS (and other server scripts) use this to play: Actions:Invoke(action, character, value)
@@ -1125,10 +1334,15 @@ actions.OnInvoke = function(action, character, value)
 	if action == "startShot" then
 		if holder == character and not chargeStart and not dunking[character] then
 			if canDunk(character) then task.spawn(dunk, character) return "dunk" end
-			chargeStart = os.clock()
-			startShotAnim(character)
+			startCharge(character)
 			return true
 		end
+	elseif action == "block" then
+		return block(character)
+	elseif action == "stepback" then
+		return stepBack(character)
+	elseif action == "spin" then
+		return spinMove(character)
 	elseif action == "releaseShot" then
 		if holder == character and chargeStart and not dunking[character] then shoot(character, os.clock() - chargeStart) return true end
 	elseif action == "crossover" then
@@ -1138,7 +1352,7 @@ actions.OnInvoke = function(action, character, value)
 		kickoff(character or (math.random() < 0.5 and "Purple" or "Gold"), 1.2)
 		return true
 	elseif action == "pass" then
-		return pass(character)
+		return (pass(character))
 	elseif action == "tackle" then
 		return tackle(character)
 	elseif action == "resetScores" then
