@@ -824,7 +824,10 @@ dunk = function(character)
 	ball.AssemblyAngularVelocity = Vector3.zero
 	serverOwnsBall()
 	local player = Players:GetPlayerFromCharacter(character)
-	if player then ShotResultEvent:FireClient(player, made and "DUNK!" or "Rimmed out!", 0, 0) end
+	if player then
+		if made then player:SetAttribute("HasDunked", true) end -- the tutorial reward checks this
+		ShotResultEvent:FireClient(player, made and "DUNK!" or "Rimmed out!", 0, 0)
+	end
 	task.wait(0.15)
 	root.AssemblyLinearVelocity = Vector3.new(0, -20, 0)
 end

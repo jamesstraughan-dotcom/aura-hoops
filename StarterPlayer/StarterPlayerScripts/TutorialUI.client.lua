@@ -187,7 +187,7 @@ steps = {
 		text = function() return "Dunk it: grab the ball, run right up to the hoop with the arrow, then " .. controls().dunk .. "." end,
 		watch = function(done)
 			table.insert(stepConn, ShotResult.OnClientEvent:Connect(function(grade)
-				if grade == "DUNK!" or grade == "Rimmed out!" then done() end
+				if grade == "DUNK!" then done() end
 			end))
 		end,
 	},

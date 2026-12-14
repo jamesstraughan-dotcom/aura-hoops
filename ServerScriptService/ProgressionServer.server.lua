@@ -177,7 +177,7 @@ end
 -- Another server won't load it while it's locked, and a server that lost the lock can't overwrite it,
 -- so hopping between servers quickly can't lose progress or copy items.
 local LOCK_STALE = 1800      -- a lock older than this belongs to a server that crashed
-local LOCK_WAIT_TRIES = 6    -- wait up to ~15 s for the old server to finish saving
+local LOCK_WAIT_TRIES = 12   -- wait up to ~30 s for the old server to finish saving (its shutdown save gets 25 s at most)
 local saving = 0             -- saves in progress (BindToClose waits for these)
 
 -- write the player's data. release = true when they're leaving. Returns true if it was written.
@@ -657,6 +657,8 @@ TutorialDoneRemote.OnServerEvent:Connect(function(player, kind)
 		return
 	end
 	if d.TutorialDone then return end
+	-- the last training step is a dunk, so no dunk this session = training not finished
+	if not player:GetAttribute("HasDunked") then return end
 	d.TutorialSeen = true
 	d.TutorialDone = true
 	d.Cash += Config.CASH.Tutorial

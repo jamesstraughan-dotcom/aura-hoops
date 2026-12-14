@@ -207,17 +207,19 @@ task.spawn(function()
 				local id = t.mode .. "|" .. t.playlist
 				if counted[id] == nil then
 					local ok, raw = pcall(function() return queueMap(t.mode, t.playlist):GetRangeAsync(Enum.SortDirection.Ascending, 100) end)
-					local n = 0
 					if ok and raw then
+						local n = 0
 						for _, item in ipairs(raw) do
 							if type(item.value) == "table" and item.value.ids and not item.value.claimed then n += #item.value.ids end
 						end
+						counted[id] = n
+					else
+						counted[id] = false -- couldn't read the queue: send nothing this time
 					end
-					counted[id] = n
 				end
-				for _, m in ipairs(party.members) do
+				if counted[id] then for _, m in ipairs(party.members) do
 					LobbyUpdate:FireClient(m, {type = "queueCount", count = counted[id], mode = t.mode})
-				end
+				end end
 			end
 		end
 	end
@@ -445,7 +447,7 @@ Players.PlayerAdded:Connect(function(player)
 		task.delay(3, function()
 			local party = partyOf[player]
 			if player.Parent and party and party.leader == player and not party.ticket then
-				startTicket(party, again.mode, again.playlist)
+				startTicket(party, again.mode, again.playlist, again.mode == "Unranked")
 				LobbyUpdate:FireClient(player, {type = "toast", text = "Searching for your next game..."})
 			end
 		end)

@@ -148,6 +148,11 @@ end)
 local function updateSprintDevice()
 	local touch = Config.isTouch()
 	sprintButton.Visible = touch
+	if not touch and sprintToggle then
+		-- switched to keys or a controller: turn the phone sprint toggle off
+		sprintToggle = false
+		sprintButton.BackgroundColor3 = Color3.fromRGB(60, 60, 80)
+	end
 	staminaLabel.Text = touch and "STAMINA" or (Config.isGamepad() and "STAMINA (hold LT to sprint)" or "STAMINA (hold Shift to sprint)")
 end
 pcall(function() UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(updateSprintDevice) end)

@@ -497,6 +497,7 @@ LobbyUpdate.OnClientEvent:Connect(function(msg)
 	elseif msg.type == "showMenu" then
 		menu.Visible = true
 		-- a PLAY AGAIN search keeps going in the background; the results can close now
+		resultsDismissed = true -- don't let the delayed results pop back up over the menu
 		task.delay(1.5, function() results.Visible = false end)
 	elseif msg.type == "queueCount" then
 		local n = math.max(1, msg.count or 1)

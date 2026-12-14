@@ -361,7 +361,11 @@ end
 
 -- PLAYER SCREENS: shrink a fixed-size panel so it always fits (phones, small windows).
 -- Give the panel AnchorPoint 0.5, 0.5 and a centred Position so it shrinks around its middle.
+local fitConnections = setmetatable({}, {__mode = "k"}) -- [guiObject] = its listeners
 function Config.fitToScreen(guiObject, designW, designH, margin)
+	-- fitting the same panel again replaces its old listeners
+	local old = fitConnections[guiObject]
+	if old then for _, c in ipairs(old) do c:Disconnect() end end
 	local scale = guiObject:FindFirstChild("FitScale") or Instance.new("UIScale")
 	scale.Name = "FitScale"
 	scale.Parent = guiObject
@@ -382,10 +386,13 @@ function Config.fitToScreen(guiObject, designW, designH, margin)
 	local camConn = workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watch)
 	watch()
 	-- stop listening once the panel is gone
-	guiObject.Destroying:Connect(function()
+	local destroyConn
+	destroyConn = guiObject.Destroying:Connect(function()
 		camConn:Disconnect()
 		if conn then conn:Disconnect() end
+		destroyConn:Disconnect()
 	end)
+	fitConnections[guiObject] = {camConn, destroyConn, {Disconnect = function() if conn then conn:Disconnect() end end}}
 	return scale
 end
 
