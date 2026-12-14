@@ -379,8 +379,13 @@ function Config.fitToScreen(guiObject, designW, designH, margin)
 		if cam then conn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(update) end
 		update()
 	end
-	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watch)
+	local camConn = workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watch)
 	watch()
+	-- stop listening once the panel is gone
+	guiObject.Destroying:Connect(function()
+		camConn:Disconnect()
+		if conn then conn:Disconnect() end
+	end)
 	return scale
 end
 

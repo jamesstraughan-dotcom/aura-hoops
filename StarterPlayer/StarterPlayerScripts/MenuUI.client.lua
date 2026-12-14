@@ -144,7 +144,7 @@ local cancelB = button(queueBar, {Size = UDim2.new(0, 118, 0, 44), Position = UD
 cancelB.MouseButton1Click:Connect(function() send({action = "cancel"}) end)
 
 -- toasts
-local toast = text(gui, {Size = UDim2.new(0.9, 0, 0, 34), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 84), TextColor3 = GOLD, TextStrokeTransparency = 0, Text = "", TextTransparency = 1, TextStrokeTransparency = 1})
+local toast = text(gui, {Size = UDim2.new(0.9, 0, 0, 34), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 84), TextColor3 = GOLD, Text = "", TextTransparency = 1, TextStrokeTransparency = 1})
 local toastId = 0
 local function showToast(msg, color)
 	toastId += 1
@@ -382,6 +382,7 @@ make("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new
 local againB = button(results, {Size = UDim2.new(0.5, -30, 0, 54), Position = UDim2.new(0, 20, 1, -70), BackgroundColor3 = GREEN, Text = "PLAY AGAIN"})
 local menuB = button(results, {Size = UDim2.new(0.5, -30, 0, 54), Position = UDim2.new(0.5, 10, 1, -70), BackgroundColor3 = CARD, Text = "MENU"})
 local lastResult = nil
+local resultsDismissed = false
 againB.MouseButton1Click:Connect(function()
 	if not lastResult or againB:GetAttribute("Sent") then return end
 	againB:SetAttribute("Sent", true)
@@ -389,7 +390,7 @@ againB.MouseButton1Click:Connect(function()
 	againB.BackgroundColor3 = CARD
 	send({action = "playAgain", mode = lastResult.mode, playlist = lastResult.playlist})
 end)
-menuB.MouseButton1Click:Connect(function() results.Visible = false end)
+menuB.MouseButton1Click:Connect(function() resultsDismissed = true results.Visible = false end)
 
 -- one row of the box score
 local function boxRow(cells, order, color, bold)
@@ -406,6 +407,7 @@ end
 
 MatchResult.OnClientEvent:Connect(function(r)
 	lastResult = r
+	resultsDismissed = false
 	for _, c in ipairs(resultRank:GetChildren()) do c:Destroy() end
 	for _, c in ipairs(resultTable:GetChildren()) do if not c:IsA("UIListLayout") then c:Destroy() end end
 	resultTitle.Text = r.tie and "TIE GAME" or (r.won and "VICTORY!" or "DEFEAT")
@@ -458,7 +460,7 @@ MatchResult.OnClientEvent:Connect(function(r)
 	currentPanel = nil
 	-- the MVP lineup shows first, then this stays up until you head back to the menu
 	task.delay(6.5, function()
-		if lastResult == r then results.Visible = true end
+		if lastResult == r and not resultsDismissed then results.Visible = true end
 	end)
 end)
 

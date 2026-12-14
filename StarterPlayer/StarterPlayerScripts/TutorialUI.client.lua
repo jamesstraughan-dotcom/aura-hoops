@@ -209,7 +209,11 @@ local function start()
 			if TutorialDone then TutorialDone:FireServer("seen") end
 		end)
 end
-skipB.MouseButton1Click:Connect(function() finish(false) end)
+skipB.MouseButton1Click:Connect(function()
+	finish(false)
+	-- skipping counts as seen, so it won't pop up again next visit (HOW TO PLAY still works)
+	if TutorialDone then TutorialDone:FireServer("seen") end
+end)
 startEvent.Event:Connect(start)
 
 -- leaving the court ends the training

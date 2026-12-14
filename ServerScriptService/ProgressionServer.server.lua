@@ -250,7 +250,7 @@ local function load(player)
 			end
 			if not player.Parent then return end
 			ok = false
-			task.wait(2.5)
+			if attempt <= LOCK_WAIT_TRIES then task.wait(2.5) end
 		end
 	end
 	if not player.Parent then
@@ -564,11 +564,15 @@ end)
 local ClaimGroup = remotes:FindFirstChild("ClaimGroup") or Instance.new("RemoteEvent")
 ClaimGroup.Name = "ClaimGroup"
 ClaimGroup.Parent = remotes
+local groupChecking = {}
 ClaimGroup.OnServerEvent:Connect(function(player)
 	local d = data[player]
-	if not d or d.GroupClaimed or Config.GROUP_ID == 0 then return end
+	if not d or d.GroupClaimed or Config.GROUP_ID == 0 or groupChecking[player] then return end
+	groupChecking[player] = true -- the group check waits on Roblox, so ignore repeat presses until it answers
 	local ok, inGroup = pcall(function() return player:IsInGroupAsync(Config.GROUP_ID) end)
 	if not ok then ok, inGroup = pcall(function() return player:IsInGroup(Config.GROUP_ID) end) end
+	groupChecking[player] = nil
+	if data[player] ~= d or d.GroupClaimed then return end
 	if ok and inGroup then
 		d.GroupClaimed = true
 		d.Cash += Config.GROUP_REWARD

@@ -389,6 +389,15 @@ local shotPoints = 2
 local shotScored = true
 local passFrom, passTo = nil, nil -- a pass that is in the air
 local pickupBlockedUntil = {}
+-- knockdowns can overlap (a missed tackle, then ankles broken): only the LAST one's timer stands you up
+local knockedUntil = {}
+local function knockFor(character, seconds)
+	knockedUntil[character] = math.max(knockedUntil[character] or 0, os.clock() + seconds)
+	character:SetAttribute("Knocked", true)
+end
+local function knockOver(character)
+	return character.Parent ~= nil and os.clock() >= (knockedUntil[character] or 0) - 0.05
+end
 local tackleReadyAt = {}
 local passReadyAt = {}
 local protectedUntil = {}
@@ -525,7 +534,7 @@ RunService.Heartbeat:Connect(function(dt)
 			else
 				weld.C0 = CFrame.new(0, 2.3, -0.6)
 			end
-			if os.clock() - chargeStart > METER_TIME * 1.6 then
+			if not dunking[holder] and os.clock() - chargeStart > METER_TIME * 1.6 then
 				shoot(holder, os.clock() - chargeStart)
 			end
 			return
@@ -828,7 +837,7 @@ local function ankleCheck(character, root, chance)
 		if other ~= character and teamOf(other) ~= teamOf(character) and not other:GetAttribute("Knocked") then
 			local r = getParts(other)
 			if r and (r.Position - root.Position).Magnitude < 7 and math.random() < chance then
-				other:SetAttribute("Knocked", true)
+				knockFor(other, 1.4)
 				pickupBlockedUntil[other] = os.clock() + 1.4
 				local p = Players:GetPlayerFromCharacter(other)
 				if p then
@@ -838,7 +847,7 @@ local function ankleCheck(character, root, chance)
 					if hum then hum.PlatformStand = true end
 				end
 				task.delay(1.4, function()
-					if other.Parent then
+					if knockOver(other) then
 						other:SetAttribute("Knocked", nil)
 						if not p then
 							local hum = other:FindFirstChildOfClass("Humanoid")
@@ -1169,11 +1178,11 @@ local function tackle(character)
 	local successChance = math.clamp((character:GetAttribute("BotTackle") or TACKLE_SUCCESS) + Effects.physicalityTackle(perk(character, "Physicality")) - Effects.dribbleProtect(perk(holder, "Dribbling")), 0.15, 0.85)
 	if math.random() > successChance then
 		bump("TacklesMissed")
-		character:SetAttribute("Knocked", true)
+		knockFor(character, MISS_STUMBLE)
 		pickupBlockedUntil[character] = os.clock() + MISS_STUMBLE
 		local p = Players:GetPlayerFromCharacter(character)
 		if p then KnockedEvent:FireClient(p, -myRoot.CFrame.LookVector * 0.3, MISS_STUMBLE, "miss") end
-		task.delay(MISS_STUMBLE, function() if character.Parent then character:SetAttribute("Knocked", nil) end end)
+		task.delay(MISS_STUMBLE, function() if knockOver(character) then character:SetAttribute("Knocked", nil) end end)
 		return false
 	end
 
@@ -1189,7 +1198,7 @@ local function tackle(character)
 	box(character, "stl")
 	GameFx:FireAllClients("steal", {name = character.Name, kind = "STOLEN!", feed = "stole the ball from " .. Config.displayName(victim) .. "!"})
 	pickupBlockedUntil[victim] = os.clock() + knockTime
-	victim:SetAttribute("Knocked", true)
+	knockFor(victim, knockTime)
 	local victimPlayer = Players:GetPlayerFromCharacter(victim)
 	if victimPlayer then
 		KnockedEvent:FireClient(victimPlayer, push, knockTime)
@@ -1201,7 +1210,7 @@ local function tackle(character)
 		end
 	end
 	task.delay(knockTime, function()
-		if victim.Parent then
+		if knockOver(victim) then
 			victim:SetAttribute("Knocked", nil)
 			if not victimPlayer then
 				local hum = victim:FindFirstChildOfClass("Humanoid")

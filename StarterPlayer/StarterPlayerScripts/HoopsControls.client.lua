@@ -89,11 +89,14 @@ updateScore()
 
 gui.Parent = player:WaitForChild("PlayerGui")
 
+local flashId = 0
 local function flash(text, color)
+	flashId += 1
+	local myId = flashId
 	message.Text = text
 	message.TextColor3 = color or GOLD
 	task.delay(1.5, function()
-		if message.Text == text then message.Text = "" end
+		if flashId == myId then message.Text = "" end
 	end)
 end
 
@@ -705,6 +708,7 @@ remotes:WaitForChild("ShotResult").OnClientEvent:Connect(function(grade, timing,
 end)
 
 -- push: which way you fall; kind = "miss" when it was YOUR tackle that missed
+local knockedUntil = 0
 Knocked.OnClientEvent:Connect(function(push, duration, kind)
 	local humanoid = myHumanoid()
 	local root = myRoot()
@@ -713,7 +717,10 @@ Knocked.OnClientEvent:Connect(function(push, duration, kind)
 	humanoid.PlatformStand = true
 	root.AssemblyLinearVelocity = push * 30 + Vector3.new(0, 15, 0)
 	root.AssemblyAngularVelocity = Vector3.new(push.Z, 0, -push.X) * 8
+	knockedUntil = math.max(knockedUntil, os.clock() + (duration or 1.5))
 	task.delay(duration or 1.5, function()
+		-- a second knockdown while you're down keeps you down until IT ends
+		if os.clock() < knockedUntil - 0.05 then return end
 		humanoid.PlatformStand = false
 		humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
 	end)
