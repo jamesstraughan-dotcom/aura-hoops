@@ -1262,7 +1262,9 @@ ShootEvent.OnServerEvent:Connect(function(player, action, value)
 		local serverHold = os.clock() - chargeStart
 		local hold = serverHold
 		if type(value) == "number" and value == value then
-			hold = math.clamp(value, serverHold - CLIENT_TIMING_SLACK, serverHold + CLIENT_TIMING_SLACK)
+			-- Ranked trusts the client much less, so a cheater can't turn misses into greens there
+			local slack = Config.isRanked() and 0.08 or CLIENT_TIMING_SLACK
+			hold = math.clamp(value, serverHold - slack, serverHold + slack)
 		end
 		shoot(c, math.max(0, hold))
 	end
