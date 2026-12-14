@@ -17,6 +17,14 @@ folder.Parent = workspace
 local nameCache = {}
 local function nameOf(userId)
 	if nameCache[userId] then return nameCache[userId] end
+	-- display names, the same names players see everywhere else in the game
+	local here = Players:GetPlayerByUserId(userId)
+	if here then nameCache[userId] = here.DisplayName return here.DisplayName end
+	local okInfo, infos = pcall(function() return game:GetService("UserService"):GetUserInfosByUserIdsAsync({userId}) end)
+	if okInfo and infos and infos[1] and infos[1].DisplayName then
+		nameCache[userId] = infos[1].DisplayName
+		return infos[1].DisplayName
+	end
 	local ok, name = pcall(function() return Players:GetNameFromUserIdAsync(userId) end)
 	if ok and name then nameCache[userId] = name return name end
 	return "Player " .. userId
