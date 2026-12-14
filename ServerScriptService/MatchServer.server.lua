@@ -273,7 +273,8 @@ local function runQueuedMatch(info, isLocal)
 	for _, player in ipairs(Players:GetPlayers()) do
 		local teamName = expected[player.UserId]
 		if teamName then
-			local before = startTotals[player] or {}
+			-- someone who arrived after the start has no starting totals: count from what they have now
+			local before = startTotals[player] or {xp = player:GetAttribute("TotalXP") or 0, cash = player:GetAttribute("Cash") or 0}
 			MatchResult:FireClient(player, {
 				mode = mode, playlist = playlist, won = winner == teamName, tie = winner == nil,
 				purple = purple, gold = gold, team = teamName,

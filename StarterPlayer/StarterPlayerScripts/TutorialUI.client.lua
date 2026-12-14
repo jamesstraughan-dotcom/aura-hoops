@@ -172,7 +172,7 @@ steps = {
 			local tries = 0
 			table.insert(stepConn, ShotResult.OnClientEvent:Connect(function(grade)
 				if grade == "GREEN!" then done() return end
-				if grade ~= "DUNK!" and grade ~= "Rimmed out!" then
+				if grade ~= "DUNK!" and grade ~= "Rimmed out!" and grade ~= "BLOCKED!" then
 					tries += 1
 					if tries >= 4 then
 						done("Close! You'll get it. Let's move on.")

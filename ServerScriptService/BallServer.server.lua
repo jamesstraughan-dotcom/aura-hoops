@@ -367,7 +367,7 @@ local function addPoints(character, pts)
 	local player = Players:GetPlayerFromCharacter(character)
 	if player then
 		local ls = player:FindFirstChild("leaderstats")
-		if ls then ls.Points.Value += pts end
+		if ls and rewardsOn(character) then ls.Points.Value += pts end
 		local addStat = ServerStorage:FindFirstChild("AddStat")
 		if addStat and rewardsOn(character) then addStat:Fire(player, "TotalPoints", pts) end
 	else
@@ -390,7 +390,7 @@ local shotScored = true
 local passFrom, passTo = nil, nil -- a pass that is in the air
 local pickupBlockedUntil = {}
 -- knockdowns can overlap (a missed tackle, then ankles broken): only the LAST one's timer stands you up
-local knockedUntil = {}
+local knockedUntil = setmetatable({}, {__mode = "k"}) -- forgets characters once they're gone
 local function knockFor(character, seconds)
 	knockedUntil[character] = math.max(knockedUntil[character] or 0, os.clock() + seconds)
 	character:SetAttribute("Knocked", true)
