@@ -126,7 +126,7 @@ local function edgeFlash(color)
 end
 
 -- big centre word ("GREEN!", "POSTERIZED!")
-local big = label(gui, {Size = UDim2.new(0, 360, 0, 56), Position = UDim2.new(0.5, 0, 0.6, 0), AnchorPoint = Vector2.new(0.5, 0.5),
+local big = label(gui, {Size = UDim2.new(0, 240, 0, 36), Position = UDim2.new(0.5, 0, 0.62, 0), AnchorPoint = Vector2.new(0.5, 0.5),
 	Text = "", TextTransparency = 1, TextStrokeTransparency = 1, TextStrokeColor3 = Color3.new(0, 0, 0)})
 local bigScale = Instance.new("UIScale")
 bigScale.Parent = big
@@ -139,7 +139,7 @@ local function bigText(text, color, sub)
 	big.TextTransparency = 0
 	big.TextStrokeTransparency = 0
 	big.Rotation = math.random(-6, 6)
-	bigScale.Scale = 1.35
+	bigScale.Scale = 1.2
 	TweenService:Create(bigScale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = 1}):Play()
 	task.delay(1.3, function()
 		if id ~= bigId then return end

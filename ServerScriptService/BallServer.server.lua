@@ -30,10 +30,10 @@ local CELEBRATE_2PT_ANIMATION_ID = "rbxassetid://128020719946961"   -- AnimSaves
 local CELEBRATE_3PT_ANIMATION_ID = "rbxassetid://117281327247341"   -- AnimSaves > AuraCelebrate3 (after a 3-pointer)
 local DRIBBLE_IDLE_ANIMATION_ID = "rbxassetid://131771771011145"    -- AnimSaves > AuraDribbleIdle (dribbling while standing)
 local DRIBBLE_RUN_ANIMATION_ID = "rbxassetid://78285024544758"     -- AnimSaves > AuraDribbleRun (dribbling while moving, upper body only)
-local SHOT_OPEN_ANIMATION_ID = "rbxassetid://113803404275094"       -- AnimSaves > AuraShotOpen (jump shot, nobody near you)
-local SHOT_THREE_ANIMATION_ID = "rbxassetid://129336744136493"      -- AnimSaves > AuraShotThree (open shot from behind the 3-point line)
-local SHOT_QUICK_ANIMATION_ID = "rbxassetid://98943546423113"      -- AnimSaves > AuraShotQuick (quick release, a defender closing in)
-local SHOT_FADE_ANIMATION_ID = "rbxassetid://87898857500037"       -- AnimSaves > AuraShotFade (fadeaway, a defender right on you)
+local SHOT_OPEN_ANIMATION_ID = "rbxassetid://71227523201206"       -- AnimSaves > AuraShotOpen (jump shot, nobody near you)
+local SHOT_THREE_ANIMATION_ID = "rbxassetid://129512915764777"      -- AnimSaves > AuraShotThree (open shot from behind the 3-point line)
+local SHOT_QUICK_ANIMATION_ID = "rbxassetid://76609473197504"      -- AnimSaves > AuraShotQuick (quick release, a defender closing in)
+local SHOT_FADE_ANIMATION_ID = "rbxassetid://86263366658568"       -- AnimSaves > AuraShotFade (fadeaway, a defender right on you)
 local POWER_DUNK_WINDUP = 0.3 -- seconds of crouch in the animation before the jump starts
 
 local function makeAnimation(name, id)

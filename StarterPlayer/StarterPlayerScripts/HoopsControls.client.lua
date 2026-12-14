@@ -29,8 +29,8 @@ help.Text = "HOLD E: Shoot (green!)  |  E at the rim: DUNK  |  R: Crossover  |  
 help.Parent = gui
 
 local message = Instance.new("TextLabel")
-message.Size = UDim2.new(0, 340, 0, 38)
-message.Position = UDim2.new(0.5, -170, 0.22, 0)
+message.Size = UDim2.new(0, 240, 0, 28)
+message.Position = UDim2.new(0.5, -120, 0.22, 0)
 message.BackgroundTransparency = 1
 message.TextColor3 = Color3.fromRGB(255, 200, 40)
 message.TextStrokeTransparency = 0
