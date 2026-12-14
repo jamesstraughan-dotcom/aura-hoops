@@ -134,9 +134,9 @@ end
 local function tackleReady() return os.clock() - lastTackle >= tackleCooldown() end
 local function tackle()
 	if not onCourt() or not tackleReady() then return end
-	lastTackle = os.clock()
 	local root = myRoot()
 	if not root then return end
+	lastTackle = os.clock()
 	local target = ballCarrier()
 	local tRoot = target and target:FindFirstChild("HumanoidRootPart")
 	local offset = tRoot and (tRoot.Position - root.Position) * Vector3.new(1, 0, 1)
@@ -469,7 +469,7 @@ end)
 -- PASS + CROSSOVER
 ------------------------------------------------------------------
 local function doPass()
-	if not onCourt() or not iHaveBall() then return end
+	if not onCourt() or not iHaveBall() or charging then return end
 	if not passTarget() then
 		flash("No open teammate to pass to", Color3.fromRGB(255, 120, 90))
 		return

@@ -70,7 +70,7 @@ local function trackMovement()
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 		if root and onCourt(player) then
 			local last = lastPos[player]
-			if last then moved[player] = (moved[player] or 0) + math.min(60, ((root.Position - last) * Vector3.new(1, 0, 1)).Magnitude) end
+			if last then moved[player] = (moved[player] or 0) + math.min(25, ((root.Position - last) * Vector3.new(1, 0, 1)).Magnitude) end
 			lastPos[player] = root.Position
 		else
 			lastPos[player] = nil
