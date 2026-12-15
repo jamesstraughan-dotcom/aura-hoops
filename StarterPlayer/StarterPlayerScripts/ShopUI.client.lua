@@ -398,8 +398,8 @@ end
 local UseBooster = remotes:WaitForChild("UseBooster", 30)
 local SOFT = Color3.fromRGB(190, 180, 210)
 local LIME = Color3.fromRGB(90, 230, 120)
-local pass = make("Frame", {Name = "PassWindow", Size = UDim2.new(0, 700, 0, 490), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 15), BackgroundColor3 = DARK, Visible = false}, gui)
-Config.fitToScreen(pass, 700, 520)
+local pass = make("Frame", {Name = "PassWindow", Size = UDim2.new(0, 700, 0, 490), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), BackgroundColor3 = DARK, Visible = false}, gui)
+Config.fitToScreen(pass, 700, 580) -- room for the top bar too
 corner(pass, 12)
 make("UIStroke", {Color = GOLD, Thickness = 2}, pass)
 text(pass, {Size = UDim2.new(0, 300, 0, 34), Position = UDim2.new(0, 14, 0, 8), TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamBlack, TextColor3 = GOLD, Text = "BALLER PASS  SEASON 1"})
