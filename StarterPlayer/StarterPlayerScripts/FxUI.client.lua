@@ -172,6 +172,8 @@ end
 -- camera shake
 local shakeUntil, shakePower = 0, 0
 local function shake(power, time)
+	-- a weaker shake never cuts a stronger one short
+	if os.clock() < shakeUntil and power < shakePower then return end
 	shakePower = power
 	shakeUntil = os.clock() + time
 end

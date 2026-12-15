@@ -48,7 +48,8 @@ Config.PRODUCTS = {
 ------------------------------------------------------------------
 -- COSMETICS
 -- category: Kit, Aura, Headband, Shoes, Trail, Ball, Title, DunkFx, ScoreFx, Ability
--- source: "Shop" (buy for $100 cash or 50 Robux) or "Pass" (Baller Pass reward)
+-- source: "Shop" (cash: $100, or the item's own `price`; Robux only if it's in ITEM_PRODUCTS),
+--         "Pass" (Baller Pass reward) or "Level" (free level reward)
 ------------------------------------------------------------------
 local function rgb(r, g, b) return Color3.fromRGB(r, g, b) end
 Config.CATEGORIES = {"Kit", "Aura", "Headband", "Shoes", "Trail", "Ball", "Title", "DunkFx", "ScoreFx", "Ability"}
