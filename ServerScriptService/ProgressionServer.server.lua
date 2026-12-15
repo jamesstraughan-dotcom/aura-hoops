@@ -172,7 +172,9 @@ local function claimPass(player)
 	while d.FreeClaimed < tier do
 		d.FreeClaimed += 1
 		for _, r in ipairs(Config.PASS_FREE[d.FreeClaimed] or {}) do
-			local got = grant(d, r, d.FreeClaimed <= (d.OldFreeClaimed or 0))
+			-- the old free track only paid cash on every 5th tier, so only those were already paid
+			local paidBefore = d.FreeClaimed % 5 == 0 and d.FreeClaimed <= (d.OldFreeClaimed or 0)
+			local got = grant(d, r, paidBefore)
 			if got then table.insert(messages, "Tier " .. d.FreeClaimed .. ": " .. got) end
 		end
 	end
