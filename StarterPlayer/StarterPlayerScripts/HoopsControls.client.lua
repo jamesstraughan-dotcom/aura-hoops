@@ -564,7 +564,8 @@ end
 -- AURA ABILITY: V / AURA button / D-pad down
 local function useAbility()
 	local UseAbility = remotes:FindFirstChild("UseAbility") -- made by AbilityServer
-	if not onCourt() or not UseAbility then return end
+	-- not onCourt(): a solo player in Free Play has no team but can still use it
+	if player:GetAttribute("InMenu") == true or not UseAbility then return end
 	UseAbility:FireServer()
 end
 
@@ -711,7 +712,7 @@ RunService.Heartbeat:Connect(function()
 	local item = id and Config.ITEM_BY_ID[id]
 	local def = item and Config.ABILITIES[item.ability]
 	local c = player.Character
-	local show = def ~= nil and onCourt() and c ~= nil
+	local show = def ~= nil and player:GetAttribute("InMenu") ~= true and c ~= nil
 	auraBox.Visible = show
 	auraB.Visible = show and touchGui.Enabled
 	if not show then return end

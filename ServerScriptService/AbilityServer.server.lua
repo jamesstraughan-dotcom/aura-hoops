@@ -55,7 +55,8 @@ end
 
 UseAbility.OnServerEvent:Connect(function(player)
 	local character = player.Character
-	if not character or not character:GetAttribute("Team") or character:GetAttribute("Knocked") then return end
+	-- no team needed: a solo player in Free Play has none
+	if not character or player:GetAttribute("InMenu") == true or character:GetAttribute("Knocked") then return end
 	local abilityId = equippedAbility(player)
 	local def = abilityId and Config.ABILITIES[abilityId]
 	if not def then

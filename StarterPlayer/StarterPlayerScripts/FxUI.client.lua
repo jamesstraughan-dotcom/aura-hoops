@@ -304,7 +304,7 @@ function SCORE_FX.ScoreConfetti(pos, item)
 end
 function SCORE_FX.ScoreFireworks(pos, item)
 	local colors = colorsOf(item)
-	for i = 1, 4 do firework(pos, colors[i % #colors + 1], 18 + math.random() * 8, (i - 1) * 0.18) end
+	for i = 1, 4 do firework(pos, colors[i % #colors + 1], 10 + math.random() * 4, (i - 1) * 0.18) end
 end
 function SCORE_FX.ScoreFlames(pos, item)
 	fireAt(pos, 1.3)
@@ -327,7 +327,7 @@ function SCORE_FX.ScoreSupernova(pos, item)
 	TweenService:Create(nova, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = Vector3.new(16, 16, 16), Transparency = 1}):Play()
 	Debris:AddItem(nova, 0.6)
 	ring(pos, RAINBOW[math.random(#RAINBOW)], 30, 0.7)
-	for i = 1, 6 do firework(pos, RAINBOW[i], 20 + math.random() * 10, 0.1 + (i - 1) * 0.12) end
+	for i = 1, 6 do firework(pos, RAINBOW[i], 11 + math.random() * 4, 0.1 + (i - 1) * 0.12) end
 	confetti(pos, RAINBOW, 30)
 	edgeFlash(WHITE)
 end
