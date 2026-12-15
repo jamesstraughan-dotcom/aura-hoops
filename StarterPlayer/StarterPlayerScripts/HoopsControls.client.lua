@@ -710,11 +710,11 @@ RunService.Heartbeat:Connect(function()
 	local id = player:GetAttribute("Equipped_Ability")
 	local item = id and Config.ITEM_BY_ID[id]
 	local def = item and Config.ABILITIES[item.ability]
-	local show = def ~= nil and onCourt()
+	local c = player.Character
+	local show = def ~= nil and onCourt() and c ~= nil
 	auraBox.Visible = show
 	auraB.Visible = show and touchGui.Enabled
 	if not show then return end
-	local c = player.Character
 	local t = workspace:GetServerTimeNow()
 	local untilT = (c and c:GetAttribute("AuraAbility") == item.ability) and (c:GetAttribute("AuraUntil") or 0) or 0
 	local readyAt = player:GetAttribute("AuraReadyAt") or 0
@@ -734,7 +734,7 @@ RunService.Heartbeat:Connect(function()
 		auraState.Text = string.format("Recharging  %ds", math.ceil(readyAt - t))
 		auraState.TextColor3 = Color3.fromRGB(190, 180, 210)
 		auraFill.Size = UDim2.new(1 - (readyAt - t) / def.cooldown, 0, 1, 0)
-	elseif def.needMakes and c and (c:GetAttribute("HeatMakes") or 0) < def.needMakes then
+	elseif def.needMakes and (c:GetAttribute("HeatMakes") or 0) < def.needMakes then
 		local n = c:GetAttribute("HeatMakes") or 0
 		auraState.Text = "Score to charge  " .. n .. "/" .. def.needMakes
 		auraState.TextColor3 = Color3.fromRGB(190, 180, 210)

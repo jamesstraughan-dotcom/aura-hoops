@@ -530,8 +530,8 @@ local function challengeProgress(player, id, amount)
 			changed = true
 			if c.progress >= def.goal then
 				c.done = true
-				d.Cash += Config.CHALLENGE_REWARD.cash
-				GameFx:FireClient(player, "challenge", {text = string.format(def.text, def.goal), cash = Config.CHALLENGE_REWARD.cash, xp = Config.CHALLENGE_REWARD.xp})
+				local got = earnCash(d, Config.CHALLENGE_REWARD.cash)
+				GameFx:FireClient(player, "challenge", {text = string.format(def.text, def.goal), cash = got, xp = Config.CHALLENGE_REWARD.xp})
 				addXP(player, Config.CHALLENGE_REWARD.xp, "Challenge done!")
 			end
 		end
@@ -541,8 +541,8 @@ local function challengeProgress(player, id, amount)
 		for _, c in ipairs(d.Daily.list) do if not c.done then all = false end end
 		if all then
 			d.Daily.bonus = true
-			d.Cash += Config.CHALLENGE_ALL_BONUS.cash
-			GameFx:FireClient(player, "challenge", {text = "ALL DAILY CHALLENGES DONE!", cash = Config.CHALLENGE_ALL_BONUS.cash, xp = Config.CHALLENGE_ALL_BONUS.xp})
+			local got = earnCash(d, Config.CHALLENGE_ALL_BONUS.cash)
+			GameFx:FireClient(player, "challenge", {text = "ALL DAILY CHALLENGES DONE!", cash = got, xp = Config.CHALLENGE_ALL_BONUS.xp})
 			addXP(player, Config.CHALLENGE_ALL_BONUS.xp, "Daily bonus!")
 		end
 	end

@@ -423,13 +423,16 @@ make("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder, FillDirection = En
 make("UIPadding", {PaddingLeft = UDim.new(0, 10)}, boostRow)
 text(boostRow, {Size = UDim2.new(0, 90, 0, 20), TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamBlack, TextColor3 = Color3.fromRGB(80, 210, 255), Text = "BOOSTERS", LayoutOrder = 0})
 local boostLabels, boostButtons = {}, {}
+local boosterCounts -- set just below
 for i, kind in ipairs(Config.BOOSTER_ORDER) do
 	boostLabels[kind] = text(boostRow, {Size = UDim2.new(0, 170, 0, 20), TextXAlignment = Enum.TextXAlignment.Left, Text = "", LayoutOrder = i * 2 - 1})
 	local b = button(boostRow, {Size = UDim2.new(0, 70, 0, 26), BackgroundColor3 = GREEN, Text = "USE", LayoutOrder = i * 2})
-	b.MouseButton1Click:Connect(function() if UseBooster then UseBooster:FireServer(kind) end end)
+	b.MouseButton1Click:Connect(function()
+		if UseBooster and (boosterCounts()[kind] or 0) > 0 then UseBooster:FireServer(kind) end
+	end)
 	boostButtons[kind] = b
 end
-local function boosterCounts()
+boosterCounts = function()
 	local ok, t = pcall(function() return HttpService:JSONDecode(player:GetAttribute("Boosters") or "{}") end)
 	return ok and t or {}
 end

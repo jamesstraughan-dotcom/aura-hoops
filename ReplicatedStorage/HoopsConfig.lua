@@ -364,7 +364,7 @@ end
 ------------------------------------------------------------------
 Config.BOOSTERS = {
 	XP2 = {name = "2x XP", seconds = 30 * 60, info = "Double XP (levels and pass) for 30 minutes"},
-	Cash2 = {name = "2x CASH", seconds = 30 * 60, info = "Double cash from games for 30 minutes"},
+	Cash2 = {name = "2x CASH", seconds = 30 * 60, info = "Double cash from games and challenges for 30 minutes"},
 }
 Config.BOOSTER_ORDER = {"XP2", "Cash2"}
 
