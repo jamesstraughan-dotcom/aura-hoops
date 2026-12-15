@@ -688,7 +688,7 @@ shoot = function(character, holdTime)
 	local timing = holdTime / METER_TIME
 	local diff = timing - GREEN_CENTER
 	local level = player0 and player0:GetAttribute("Level") or 10
-	local half = greenHalfWidth(distance) * Effects.greenMultiplier(perk(character, "Accuracy")) * Config.rookieAssist(level)
+	local half = greenHalfWidth(distance) * Effects.greenMultiplier(perk(character, "Accuracy")) * Config.rookieAssist(level) * Config.abilityGreen(character)
 	-- a defender right on you makes the shot much harder
 	local contested = contestedBy(character, root)
 	if contested then half *= 0.6 end
@@ -753,7 +753,7 @@ local function canDunk(character)
 	local root = getParts(character)
 	if not root then return false end
 	local rim = targetHoop(character, root)
-	return ((rim - root.Position) * Vector3.new(1, 0, 1)).Magnitude <= Config.DUNK_RANGE
+	return ((rim - root.Position) * Vector3.new(1, 0, 1)).Magnitude <= Config.dunkRange(character)
 end
 dunk = function(character)
 	local root = getParts(character)
@@ -836,10 +836,16 @@ end
 local crossoverReady = {}
 -- ANKLE BREAKER: a defender close by can fall over (crossover and spin move)
 local function ankleCheck(character, root, chance)
+	-- ANKLE BREAKER ability: much likelier, from further away
+	local radius = 7
+	if Config.abilityOn(character, "AnkleBreaker") then
+		chance = math.max(chance, Config.ANKLE_ABILITY_CHANCE * (chance < Config.ANKLE_BREAK_CHANCE and 2 / 3 or 1))
+		radius = Config.ANKLE_ABILITY_RADIUS
+	end
 	for _, other in ipairs(getActors()) do
 		if other ~= character and teamOf(other) ~= teamOf(character) and not other:GetAttribute("Knocked") then
 			local r = getParts(other)
-			if r and (r.Position - root.Position).Magnitude < 7 and math.random() < chance then
+			if r and (r.Position - root.Position).Magnitude < radius and math.random() < chance then
 				knockFor(other, 1.4)
 				pickupBlockedUntil[other] = os.clock() + 1.4
 				local p = Players:GetPlayerFromCharacter(other)
@@ -1142,10 +1148,16 @@ RunService.Heartbeat:Connect(function()
 					if lastShotKind == "dunk" then stat(lastShooter, "Ch_Dunks", 1) end
 					celebrate(lastShooter, shotPoints)
 					lastScoredAt[lastShooter] = os.clock()
+					-- HEAT CHECK charges up with baskets
+					lastShooter:SetAttribute("HeatMakes", (lastShooter:GetAttribute("HeatMakes") or 0) + 1)
 				end
+				-- the scorer's equipped dunk / score effect plays at the rim for everyone
+				local scorerPlayer = lastShooter and Players:GetPlayerFromCharacter(lastShooter)
+				local fxId = scorerPlayer and scorerPlayer:GetAttribute(lastShotKind == "dunk" and "Equipped_DunkFx" or "Equipped_ScoreFx")
 				GameFx:FireAllClients("score", {
 					name = lastShooter and lastShooter.Name, team = lastShooter and teamOf(lastShooter),
 					pts = shotPoints, kind = lastShotKind, pos = rim, contested = lastShotKind == "dunk" and lastDunkContested or nil,
+					fx = fxId,
 				})
 				-- the other team restarts from the centre
 				local scorer = lastShooter and teamOf(lastShooter)
@@ -1174,11 +1186,12 @@ local function tackle(character)
 	local myRoot = getParts(character)
 	local theirRoot = getParts(holder)
 	if not myRoot or not theirRoot then return false end
-	if (myRoot.Position - theirRoot.Position).Magnitude > TACKLE_RANGE + Effects.tackleRange(perk(character, "Tackling")) then return false end
+	local lockdown = Config.abilityOn(character, "Lockdown") -- LOCKDOWN ability: longer reach, surer steals
+	if (myRoot.Position - theirRoot.Position).Magnitude > TACKLE_RANGE + Effects.tackleRange(perk(character, "Tackling")) + (lockdown and Config.LOCKDOWN_RANGE or 0) then return false end
 	-- someone who just got the ball can't be tackled straight away
 	if (protectedUntil[holder] or 0) > os.clock() then return false end
 	-- not every tackle works: a missed tackle makes you stumble
-	local successChance = math.clamp((character:GetAttribute("BotTackle") or TACKLE_SUCCESS) + Effects.physicalityTackle(perk(character, "Physicality")) - Effects.dribbleProtect(perk(holder, "Dribbling")), 0.15, 0.85)
+	local successChance = math.clamp((character:GetAttribute("BotTackle") or TACKLE_SUCCESS) + Effects.physicalityTackle(perk(character, "Physicality")) - Effects.dribbleProtect(perk(holder, "Dribbling")) + (lockdown and Config.LOCKDOWN_SUCCESS or 0), 0.15, 0.85)
 	if math.random() > successChance then
 		bump("TacklesMissed")
 		knockFor(character, MISS_STUMBLE)
@@ -1249,11 +1262,11 @@ ShootEvent.OnServerEvent:Connect(function(player, action, value)
 		local d = rimDistance(c)
 		local wantsDunk
 		if value == "dunk" then
-			wantsDunk = d <= Config.DUNK_RANGE + Config.DUNK_TOLERANCE
+			wantsDunk = d <= Config.dunkRange(c) + Config.DUNK_TOLERANCE
 		elseif value == "shot" then
-			wantsDunk = d < Config.DUNK_RANGE - Config.DUNK_TOLERANCE
+			wantsDunk = d < Config.dunkRange(c) - Config.DUNK_TOLERANCE
 		else
-			wantsDunk = d <= Config.DUNK_RANGE
+			wantsDunk = d <= Config.dunkRange(c)
 		end
 		if wantsDunk then task.spawn(dunk, c) return end
 		if value == "dunk" then return end -- their screen expected a dunk but they're too far: do nothing rather than fire a surprise shot

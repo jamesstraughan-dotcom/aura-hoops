@@ -17,6 +17,9 @@ local EquipItem = remotes:WaitForChild("EquipItem")
 local TutorialDoneRemote = remotes:FindFirstChild("TutorialDone") or Instance.new("RemoteEvent")
 TutorialDoneRemote.Name = "TutorialDone"
 TutorialDoneRemote.Parent = remotes
+local UseBoosterRemote = remotes:FindFirstChild("UseBooster") or Instance.new("RemoteEvent")
+UseBoosterRemote.Name = "UseBooster"
+UseBoosterRemote.Parent = remotes
 
 local store
 local storeOk = pcall(function() store = DataStoreService:GetDataStore("AuraHoopsPlayers_v1") end)
@@ -35,7 +38,8 @@ local function defaultData()
 		Cash = 0, PlaySeconds = 0, Owned = {}, Equipped = {},
 		PassXP = 0, PassClaimed = 0, FreeClaimed = 0, Wins = 0, TotalPoints = 0, Ranked = {},
 		WinStreak = 0, BestStreak = 0, LastLoginDay = 0, LoginStreak = 0, Daily = {day = 0, list = {}, bonus = false},
-		TotalXP = 0, TutorialDone = false, TutorialSeen = false, Referred = {}, GroupClaimed = false}
+		TotalXP = 0, TutorialDone = false, TutorialSeen = false, Referred = {}, GroupClaimed = false,
+		Boosters = {}, BoostUntil = {}}
 	for _, p in ipairs(Config.PERKS) do d.Perks[p.id] = 0 end
 	return d
 end
@@ -69,6 +73,12 @@ local function publish(player)
 	player:SetAttribute("PassXP", d.PassXP)
 	player:SetAttribute("PassTier", math.min(Config.PASS_TIERS, d.PassXP // Config.PASS_XP_PER_TIER))
 	player:SetAttribute("HasPass", hasPass[player] == true)
+	player:SetAttribute("Boosters", HttpService:JSONEncode(d.Boosters or {}))
+	for kind in pairs(Config.BOOSTERS) do
+		-- when the booster runs out, in server time (so the screen can count down)
+		local left = ((d.BoostUntil or {})[kind] or 0) - os.time()
+		player:SetAttribute("BoostEnds_" .. kind, left > 0 and workspace:GetServerTimeNow() + left or 0)
+	end
 	player:SetAttribute("Wins", d.Wins)
 	player:SetAttribute("TotalPoints", d.TotalPoints)
 	player:SetAttribute("WinStreak", d.WinStreak or 0)
@@ -108,33 +118,76 @@ local function publish(player)
 	end
 end
 
--- BALLER PASS: hand out every reward the player has reached and not been given yet
+-- BOOSTERS: is a 2x XP / 2x cash booster running?
+local function boosted(d, kind)
+	return ((d.BoostUntil or {})[kind] or 0) > os.time()
+end
+-- cash earned from playing (2x while a Cash booster runs)
+local function earnCash(d, amount)
+	if boosted(d, "Cash2") then amount *= 2 end
+	d.Cash += amount
+	return amount
+end
+
+-- BALLER PASS: give one reward entry. skipCash = this cash was already paid out by the old pass
+local function grant(d, reward, skipCash)
+	if reward.item then
+		local item = Config.ITEM_BY_ID[reward.item]
+		if not item then return nil end
+		d.Owned[reward.item] = true
+		-- nothing on in that slot yet? put the new thing on straight away
+		if d.Equipped[item.cat] == nil then d.Equipped[item.cat] = reward.item end
+		return item.name
+	elseif reward.cash then
+		if skipCash then return nil end
+		d.Cash += reward.cash
+		return "+$" .. reward.cash
+	elseif reward.booster and Config.BOOSTERS[reward.booster] then
+		d.Boosters = d.Boosters or {}
+		d.Boosters[reward.booster] = (d.Boosters[reward.booster] or 0) + (reward.count or 1)
+		return (reward.count or 1) .. "x " .. Config.BOOSTERS[reward.booster].name .. " booster"
+	end
+	return nil
+end
+
+-- older saves used a different reward list: hand out what they're owed under the new one
+-- (items they already have stay; cash they already got isn't paid twice)
+local function migratePass(d)
+	if d.PassVersion == Config.PASS_VERSION then return end
+	d.OldFreeClaimed = d.FreeClaimed or 0 -- old free track: cash at every 5th tier up to here
+	d.OldPaidClaimed = d.PassClaimed or 0 -- old pass track: claimed up to this tier
+	d.FreeClaimed = 0
+	d.PassClaimed = 0
+	d.PassVersion = Config.PASS_VERSION
+end
+
+-- hand out every reward the player has reached and not been given yet
 local function claimPass(player)
 	local d = data[player]
 	if not d then return end
+	migratePass(d)
 	local tier = math.min(Config.PASS_TIERS, d.PassXP // Config.PASS_XP_PER_TIER)
 	local messages = {}
-	-- free track: cash every 5 tiers for everyone
-	while d.FreeClaimed + 5 <= tier do
-		d.FreeClaimed += 5
-		d.Cash += Config.PASS_FREE_CASH
-		table.insert(messages, "Tier " .. d.FreeClaimed .. ": +$" .. Config.PASS_FREE_CASH)
+	-- free track: everyone
+	while d.FreeClaimed < tier do
+		d.FreeClaimed += 1
+		for _, r in ipairs(Config.PASS_FREE[d.FreeClaimed] or {}) do
+			local got = grant(d, r, d.FreeClaimed <= (d.OldFreeClaimed or 0))
+			if got then table.insert(messages, "Tier " .. d.FreeClaimed .. ": " .. got) end
+		end
 	end
-	-- pass track
+	-- premium track: pass owners
 	if hasPass[player] then
 		while d.PassClaimed < tier do
 			d.PassClaimed += 1
-			local reward = Config.PASS_REWARDS[d.PassClaimed]
-			if reward.item then
-				d.Owned[reward.item] = true
-				table.insert(messages, "Tier " .. d.PassClaimed .. ": " .. Config.ITEM_BY_ID[reward.item].name .. "!")
-			elseif reward.cash then
-				d.Cash += reward.cash
+			for _, r in ipairs(Config.PASS_PREMIUM[d.PassClaimed] or {}) do
+				local got = grant(d, r, d.PassClaimed <= (d.OldPaidClaimed or 0))
+				if got then table.insert(messages, "Tier " .. d.PassClaimed .. ": " .. got) end
 			end
 		end
 	end
 	if #messages > 0 then
-		XPGained:FireClient(player, 0, "BALLER PASS  " .. messages[#messages], true)
+		XPGained:FireClient(player, 0, "BALLER PASS  " .. messages[#messages] .. (#messages > 1 and ("  (+" .. (#messages - 1) .. " more)") or ""), true)
 	end
 end
 
@@ -142,8 +195,14 @@ local checkLevelRewards -- set further down
 local function addXP(player, amount, reason)
 	local d = data[player]
 	if not d or amount <= 0 then return end
+	if boosted(d, "XP2") then
+		amount *= 2
+		reason = reason and (reason .. " (2x)") or reason
+	end
 	d.TotalXP = (d.TotalXP or 0) + amount
-	d.PassXP = math.min(d.PassXP + amount, Config.PASS_TIERS * Config.PASS_XP_PER_TIER)
+	-- pass owners fill the pass 25% faster
+	local passAmount = math.floor(amount * (hasPass[player] and (1 + Config.PASS_OWNER_XP_BONUS) or 1) + 0.5)
+	d.PassXP = math.min(d.PassXP + passAmount, Config.PASS_TIERS * Config.PASS_XP_PER_TIER)
 	claimPass(player)
 	if d.Level >= Config.MAX_LEVEL then
 		publish(player)
@@ -262,6 +321,9 @@ local function load(player)
 		end
 		return
 	end
+	d.Boosters = d.Boosters or {}
+	d.BoostUntil = d.BoostUntil or {}
+	migratePass(d)
 	data[player] = d
 	-- only save later if loading worked, so we never overwrite good data with an empty profile
 	loaded[player] = ok
@@ -604,21 +666,21 @@ addStat.Event:Connect(function(player, stat, amount, reason)
 		d.Wins += amount
 		d.WinStreak = (d.WinStreak or 0) + 1
 		d.BestStreak = math.max(d.BestStreak or 0, d.WinStreak)
-		d.Cash += Config.CASH.Win
+		local winCash = earnCash(d, Config.CASH.Win)
 		if d.WinStreak >= 2 then
 			local bonus = math.min(Config.STREAK_BONUS_MAX, Config.STREAK_BONUS_PER_WIN * (d.WinStreak - 1))
 			addXP(player, math.floor(Config.XP.Win * bonus), d.WinStreak .. " WIN STREAK!")
 		end
-		XPGained:FireClient(player, 0, "+$" .. Config.CASH.Win .. " for the win!", false)
+		XPGained:FireClient(player, 0, "+$" .. winCash .. " for the win!", false)
 		challengeProgress(player, "Wins", 1)
 		challengeProgress(player, "Games", 1)
 	elseif stat == "Losses" then
 		d.WinStreak = 0
-		d.Cash += Config.CASH.Loss
-		XPGained:FireClient(player, 0, "+$" .. Config.CASH.Loss .. " for playing", false)
+		local lossCash = earnCash(d, Config.CASH.Loss)
+		XPGained:FireClient(player, 0, "+$" .. lossCash .. " for playing", false)
 		challengeProgress(player, "Games", 1)
 	elseif stat == "Cash" then
-		d.Cash += amount
+		earnCash(d, amount)
 	elseif stat:sub(1, 3) == "Ch_" then
 		challengeProgress(player, stat:sub(4), amount)
 		return
@@ -638,13 +700,27 @@ task.spawn(function()
 				local before = d.PlaySeconds // Config.PLAYTIME_SECONDS
 				d.PlaySeconds += 10
 				if d.PlaySeconds // Config.PLAYTIME_SECONDS > before then
-					d.Cash += Config.PLAYTIME_CASH
-					XPGained:FireClient(player, 0, "+$" .. Config.PLAYTIME_CASH .. " for playing!", false)
+					local got = earnCash(d, Config.PLAYTIME_CASH)
+					XPGained:FireClient(player, 0, "+$" .. got .. " for playing!", false)
 				end
 				publish(player)
 			end
 		end
 	end
+end)
+
+-- BOOSTERS: use one you own (adds 30 minutes; using another while one runs adds more time)
+UseBoosterRemote.OnServerEvent:Connect(function(player, kind)
+	local d = data[player]
+	local def = type(kind) == "string" and Config.BOOSTERS[kind]
+	if not d or not def then return end
+	d.Boosters = d.Boosters or {}
+	d.BoostUntil = d.BoostUntil or {}
+	if (d.Boosters[kind] or 0) <= 0 then return end
+	d.Boosters[kind] -= 1
+	d.BoostUntil[kind] = math.max(os.time(), d.BoostUntil[kind] or 0) + def.seconds
+	publish(player)
+	XPGained:FireClient(player, 0, def.name .. " BOOSTER ON! (" .. def.seconds // 60 .. " min)", true)
 end)
 
 -- TUTORIAL: finishing the how-to-play training pays out once

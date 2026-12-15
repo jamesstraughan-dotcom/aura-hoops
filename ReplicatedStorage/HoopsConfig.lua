@@ -47,11 +47,11 @@ Config.PRODUCTS = {
 
 ------------------------------------------------------------------
 -- COSMETICS
--- category: Kit, Aura, Headband, Shoes
+-- category: Kit, Aura, Headband, Shoes, Trail, Ball, Title, DunkFx, ScoreFx, Ability
 -- source: "Shop" (buy for $100 cash or 50 Robux) or "Pass" (Baller Pass reward)
 ------------------------------------------------------------------
 local function rgb(r, g, b) return Color3.fromRGB(r, g, b) end
-Config.CATEGORIES = {"Kit", "Aura", "Headband", "Shoes"}
+Config.CATEGORIES = {"Kit", "Aura", "Headband", "Shoes", "Trail", "Ball", "Title", "DunkFx", "ScoreFx", "Ability"}
 Config.ITEMS = {
 	-- kits: a = jersey, b = shorts, c = trim/number
 	{id = "KitWhite",   cat = "Kit", name = "Classic White", source = "Shop", a = rgb(240,240,240), b = rgb(240,240,240), c = rgb(150,60,230)},
@@ -107,6 +107,57 @@ Config.ITEMS = {
 	{id = "ShoePink",    cat = "Shoes", name = "Pink Kicks", source = "Shop", price = 150, a = rgb(255,90,190), b = rgb(255,255,255)},
 	{id = "ShoeTeal",    cat = "Shoes", name = "Teal Kicks", source = "Shop", price = 150, a = rgb(0,170,170), b = rgb(240,120,40)},
 	{id = "ShoeVolt",    cat = "Shoes", name = "Volt Kicks", source = "Shop", price = 300, a = rgb(220,255,40), b = rgb(25,25,30), neon = true},
+	--------------------------------------------------------------
+	-- NEW ITEM TYPES (Baller Pass season 1)
+	-- Trail: a glowing streak behind you when you run
+	-- Ball: your ball skin (shows while you have the ball and on your shots)
+	-- Title: a glowing name tag over your head
+	-- DunkFx: what happens at the rim when you DUNK
+	-- ScoreFx: what happens at the rim when you SCORE (fireworks!)
+	-- Ability: your AURA ABILITY (one per match, on a cooldown, press V)
+	--------------------------------------------------------------
+	-- trails
+	{id = "TrailSky",     cat = "Trail", name = "Sky Streak", source = "Pass", a = rgb(120,200,255)},
+	{id = "TrailPurple",  cat = "Trail", name = "Purple Streak", source = "Pass", a = rgb(170,70,255)},
+	{id = "TrailGold",    cat = "Trail", name = "Gold Streak", source = "Pass", a = rgb(255,200,40), b = rgb(255,255,200)},
+	{id = "TrailFire",    cat = "Trail", name = "Fire Trail", source = "Pass", a = rgb(255,200,40), b = rgb(255,40,0)},
+	{id = "TrailGalaxy",  cat = "Trail", name = "Galaxy Trail", source = "Pass", a = rgb(0,230,255), b = rgb(120,20,200)},
+	{id = "TrailRainbow", cat = "Trail", name = "Rainbow Trail", source = "Pass", rainbow = true},
+	{id = "TrailWhite",   cat = "Trail", name = "Clean Streak", source = "Shop", price = 200, a = rgb(255,255,255)},
+	{id = "TrailPink",    cat = "Trail", name = "Pink Streak", source = "Shop", price = 250, a = rgb(255,90,190)},
+	{id = "TrailVolt",    cat = "Trail", name = "Volt Streak", source = "Shop", price = 300, a = rgb(220,255,40), b = rgb(120,200,255)},
+	-- ball skins
+	{id = "BallBlaze",    cat = "Ball", name = "Blaze Ball", source = "Pass", a = rgb(255,120,20), b = rgb(255,40,0)},
+	{id = "BallPurple",   cat = "Ball", name = "Aura Ball", source = "Pass", a = rgb(170,70,255)},
+	{id = "BallGold",     cat = "Ball", name = "Gold Ball", source = "Pass", a = rgb(255,200,40), b = rgb(255,255,200)},
+	{id = "BallLava",     cat = "Ball", name = "Lava Ball", source = "Pass", a = rgb(255,90,0), b = rgb(120,10,0)},
+	{id = "BallGalaxy",   cat = "Ball", name = "Galaxy Ball", source = "Pass", a = rgb(0,230,255), b = rgb(120,20,200)},
+	{id = "BallIce",      cat = "Ball", name = "Ice Ball", source = "Shop", price = 300, a = rgb(170,230,255), b = rgb(255,255,255)},
+	-- titles (text = what shows over your head)
+	{id = "TitleHooper",  cat = "Title", name = "Hooper", text = "HOOPER", source = "Pass", a = rgb(120,200,255)},
+	{id = "TitleGrinder", cat = "Title", name = "Grinder", text = "GRINDER", source = "Pass", a = rgb(90,230,120)},
+	{id = "TitleBucket",  cat = "Title", name = "Bucket Getter", text = "BUCKET GETTER", source = "Pass", a = rgb(255,160,40)},
+	{id = "TitleAnkle",   cat = "Title", name = "Ankle Taker", text = "ANKLE TAKER", source = "Pass", a = rgb(255,80,120)},
+	{id = "TitlePoster",  cat = "Title", name = "Poster King", text = "POSTER KING", source = "Pass", a = rgb(255,200,40)},
+	{id = "TitleAuraGod", cat = "Title", name = "Aura God", text = "AURA GOD", source = "Pass", rainbow = true},
+	{id = "TitleCold",    cat = "Title", name = "Too Cold", text = "TOO COLD", source = "Shop", price = 350, a = rgb(170,230,255)},
+	-- dunk effects
+	{id = "DunkShock",     cat = "DunkFx", name = "Shockwave", icon = "💥", source = "Pass", a = rgb(255,255,255), b = rgb(120,200,255), info = "A shockwave ring blasts across the floor."},
+	{id = "DunkLightning", cat = "DunkFx", name = "Thunder Slam", icon = "⚡", source = "Pass", a = rgb(255,255,120), b = rgb(120,200,255), info = "Lightning strikes the rim as you slam it."},
+	{id = "DunkMeteor",    cat = "DunkFx", name = "Meteor", icon = "☄️", source = "Pass", a = rgb(255,120,20), b = rgb(255,40,0), info = "A fireball crashes down on the rim."},
+	{id = "DunkGalaxy",    cat = "DunkFx", name = "Black Hole", icon = "🌌", source = "Pass", a = rgb(150,60,255), b = rgb(0,230,255), info = "The rim opens a black hole that sucks everything in."},
+	{id = "DunkSparks",    cat = "DunkFx", name = "Spark Shower", icon = "✨", source = "Shop", price = 300, a = rgb(255,200,40), b = rgb(255,255,255), info = "Sparks pour off the rim."},
+	-- score effects
+	{id = "ScoreConfetti",  cat = "ScoreFx", name = "Confetti", icon = "🎉", source = "Pass", a = rgb(255,90,190), b = rgb(60,200,255), info = "Confetti pops out of the net."},
+	{id = "ScoreFireworks", cat = "ScoreFx", name = "Fireworks", icon = "🎆", source = "Pass", a = rgb(255,200,40), b = rgb(255,60,120), info = "Fireworks shoot up over the hoop."},
+	{id = "ScoreFlames",    cat = "ScoreFx", name = "On Fire", icon = "🔥", source = "Pass", a = rgb(255,120,20), b = rgb(255,40,0), info = "The net bursts into flames."},
+	{id = "ScoreCoins",     cat = "ScoreFx", name = "Money Rain", icon = "💰", source = "Pass", a = rgb(255,210,40), b = rgb(90,230,120), info = "Gold coins rain down over the rim."},
+	{id = "ScoreSupernova", cat = "ScoreFx", name = "Supernova", icon = "🌟", source = "Pass", rainbow = true, info = "The hoop explodes in a rainbow supernova with fireworks."},
+	-- aura abilities (can't be bought: earned from the Baller Pass, free track and premium track)
+	{id = "AbilityLockdown",  cat = "Ability", name = "Lockdown", icon = "🛡️", ability = "Lockdown", source = "Pass", a = rgb(80,150,255)},
+	{id = "AbilityAnkle",     cat = "Ability", name = "Ankle Breaker", icon = "🌀", ability = "AnkleBreaker", source = "Pass", a = rgb(255,80,120)},
+	{id = "AbilityHeatCheck", cat = "Ability", name = "Heat Check", icon = "🔥", ability = "HeatCheck", source = "Pass", a = rgb(255,120,20)},
+	{id = "AbilityRimRocker", cat = "Ability", name = "Rim Rocker", icon = "💪", ability = "RimRocker", source = "Pass", a = rgb(255,200,40)},
 }
 -- FREE LEVEL REWARDS: flashy items you unlock just by playing (and they get put on for you)
 Config.LEVEL_REWARDS = {[2] = "AuraRookie", [4] = "ShoeIce", [6] = "KitStreet"}
@@ -221,27 +272,141 @@ Config.STEAL_IMMUNITY = 1.2      -- seconds you are safe after you get the ball
 Config.TACKLE_COOLDOWN = 1.5
 
 ------------------------------------------------------------------
--- BALLER PASS: 40 tiers. Everyone earns pass XP from playing.
--- With the pass (200 Robux) you get every tier's reward;
--- without it you still get the free cash every 5 tiers.
+-- BALLER PASS (season 1): 40 tiers, two tracks.
+-- Everyone earns pass XP from playing and gets the FREE track.
+-- Buying the pass (200 Robux) adds the PREMIUM track: a reward on every tier,
+-- the Heat Check ability right away at tier 1, and Supernova + "AURA GOD" at tier 40.
+-- Pass owners also earn pass XP 25% faster.
+-- A reward is a list: {item = id}, {cash = n} or {booster = "XP2"/"Cash2", count = n}
 ------------------------------------------------------------------
 Config.PASS_ID = 2117910728
 Config.PASS_PRICE = 200
 Config.PASS_TIERS = 40
 Config.PASS_XP_PER_TIER = 300
-Config.PASS_REWARDS = {}  -- [tier] = {item = id} or {cash = n}
-do
-	local passItems = {
-		[2] = "BandPurple", [4] = "AuraPurple", [6] = "ShoePurple", [8] = "KitPurple",
-		[11] = "BandGold", [14] = "ShoeGold", [17] = "AuraGold", [20] = "KitGold",
-		[23] = "BandNeon", [26] = "ShoeNeon", [29] = "AuraFire", [32] = "KitInferno",
-		[34] = "BandDiamond", [36] = "ShoeLava", [38] = "KitGalaxy", [40] = "AuraRainbow",
-	}
-	for tier = 1, Config.PASS_TIERS do
-		Config.PASS_REWARDS[tier] = passItems[tier] and {item = passItems[tier]} or {cash = 25}
+Config.PASS_OWNER_XP_BONUS = 0.25
+Config.PASS_VERSION = 2 -- bump when the reward list changes in a way old saves need to catch up on
+Config.PASS_FREE = {
+	[1] = {{item = "AbilityLockdown"}},
+	[3] = {{booster = "XP2", count = 1}},
+	[5] = {{cash = 50}},
+	[8] = {{item = "TitleHooper"}},
+	[10] = {{item = "TrailSky"}},
+	[13] = {{booster = "Cash2", count = 1}},
+	[15] = {{item = "AbilityAnkle"}},
+	[18] = {{cash = 75}},
+	[20] = {{item = "ScoreConfetti"}},
+	[23] = {{booster = "XP2", count = 1}},
+	[25] = {{cash = 100}},
+	[28] = {{item = "BallBlaze"}},
+	[30] = {{item = "DunkShock"}},
+	[33] = {{booster = "Cash2", count = 1}},
+	[35] = {{cash = 150}},
+	[38] = {{item = "TitleGrinder"}},
+	[40] = {{item = "ScoreFireworks"}},
+}
+Config.PASS_PREMIUM = {
+	[1] = {{item = "AbilityHeatCheck"}, {booster = "XP2", count = 2}},
+	[2] = {{item = "BandPurple"}},
+	[3] = {{item = "TrailPurple"}},
+	[4] = {{item = "AuraPurple"}},
+	[5] = {{item = "DunkLightning"}},
+	[6] = {{item = "ShoePurple"}},
+	[7] = {{booster = "Cash2", count = 1}},
+	[8] = {{item = "KitPurple"}},
+	[9] = {{item = "BallPurple"}},
+	[10] = {{item = "TitleBucket"}},
+	[11] = {{item = "BandGold"}},
+	[12] = {{item = "ScoreFlames"}},
+	[13] = {{booster = "XP2", count = 1}},
+	[14] = {{item = "ShoeGold"}},
+	[15] = {{item = "TrailGold"}},
+	[16] = {{item = "BallGold"}},
+	[17] = {{item = "AuraGold"}},
+	[18] = {{cash = 100}},
+	[19] = {{item = "TitleAnkle"}},
+	[20] = {{item = "AbilityRimRocker"}},
+	[21] = {{item = "KitGold"}},
+	[22] = {{item = "DunkMeteor"}},
+	[23] = {{item = "BandNeon"}},
+	[24] = {{booster = "Cash2", count = 1}},
+	[25] = {{item = "TrailFire"}},
+	[26] = {{item = "ShoeNeon"}},
+	[27] = {{item = "ScoreCoins"}},
+	[28] = {{item = "BallLava"}},
+	[29] = {{item = "AuraFire"}},
+	[30] = {{item = "TitlePoster"}},
+	[31] = {{booster = "XP2", count = 1}},
+	[32] = {{item = "KitInferno"}},
+	[33] = {{item = "DunkGalaxy"}},
+	[34] = {{item = "BandDiamond"}},
+	[35] = {{item = "TrailGalaxy"}},
+	[36] = {{item = "ShoeLava"}},
+	[37] = {{item = "BallGalaxy"}},
+	[38] = {{item = "KitGalaxy"}},
+	[39] = {{item = "AuraRainbow"}, {item = "TrailRainbow"}},
+	[40] = {{item = "ScoreSupernova"}, {item = "TitleAuraGod"}},
+}
+-- which tier (and track) gives an item: returns tier, "free"/"premium" (or nil)
+function Config.passTierOf(itemId)
+	for _, track in ipairs({"free", "premium"}) do
+		local list = track == "free" and Config.PASS_FREE or Config.PASS_PREMIUM
+		for tier = 1, Config.PASS_TIERS do
+			for _, r in ipairs(list[tier] or {}) do
+				if r.item == itemId then return tier, track end
+			end
+		end
 	end
+	return nil
 end
-Config.PASS_FREE_CASH = 25 -- everyone gets this at every 5th tier
+
+------------------------------------------------------------------
+-- PROGRESS BOOSTERS: earned from the pass, used whenever you like (stack by adding time)
+------------------------------------------------------------------
+Config.BOOSTERS = {
+	XP2 = {name = "2x XP", seconds = 30 * 60, info = "Double XP (levels and pass) for 30 minutes"},
+	Cash2 = {name = "2x CASH", seconds = 30 * 60, info = "Double cash from games for 30 minutes"},
+}
+Config.BOOSTER_ORDER = {"XP2", "Cash2"}
+
+------------------------------------------------------------------
+-- AURA ABILITIES: equip ONE (Locker > ABILITY tab), press V (phone: AURA button, controller: D-pad down).
+-- Short and on a long cooldown, so they make highlight moments without deciding games.
+-- Opponents can see it: your body glows in the ability's colour while it's on.
+-- Off in Ranked (like perks), so Ranked stays fair.
+------------------------------------------------------------------
+Config.ABILITIES_IN_RANKED = false
+Config.ABILITIES = {
+	Lockdown = {name = "Lockdown", duration = 6, cooldown = 35, color = rgb(80,150,255),
+		info = "6 s: longer steal reach (+3 studs) and steals work more often (+15%)."},
+	AnkleBreaker = {name = "Ankle Breaker", duration = 6, cooldown = 35, color = rgb(255,80,120),
+		info = "6 s: your crossovers and spins break ankles far more often and from further away."},
+	HeatCheck = {name = "Heat Check", duration = 8, cooldown = 35, needMakes = 2, color = rgb(255,120,20),
+		info = "Charges after 2 baskets. Then 8 s of a 50% bigger green window."},
+	RimRocker = {name = "Rim Rocker", duration = 8, cooldown = 35, color = rgb(255,200,40),
+		info = "8 s: dunk from much further out (+4 studs)."},
+}
+Config.LOCKDOWN_RANGE = 3
+Config.LOCKDOWN_SUCCESS = 0.15
+Config.ANKLE_ABILITY_CHANCE = 0.85   -- crossover (spin gets 2/3 of this)
+Config.ANKLE_ABILITY_RADIUS = 10     -- normal is 7
+Config.HEAT_CHECK_GREEN = 1.5
+Config.RIM_ROCKER_RANGE = 4
+
+-- is `abilityId` switched on for this character right now?
+function Config.abilityOn(character, abilityId)
+	if not character then return false end
+	if Config.isRanked() and not Config.ABILITIES_IN_RANKED then return false end
+	if character:GetAttribute("AuraAbility") ~= abilityId then return false end
+	return (character:GetAttribute("AuraUntil") or 0) > workspace:GetServerTimeNow()
+end
+-- the dunk range for this character (Rim Rocker makes it bigger)
+function Config.dunkRange(character)
+	return Config.DUNK_RANGE + (Config.abilityOn(character, "RimRocker") and Config.RIM_ROCKER_RANGE or 0)
+end
+-- green window multiplier from abilities (Heat Check)
+function Config.abilityGreen(character)
+	return Config.abilityOn(character, "HeatCheck") and Config.HEAT_CHECK_GREEN or 1
+end
 
 ------------------------------------------------------------------
 -- MATCHMAKING + RANKED

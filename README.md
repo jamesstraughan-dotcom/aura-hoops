@@ -18,7 +18,8 @@ Exported read-only from the Roblox Studio place "aura hoops" (placeId 1059454042
 | `ServerScriptService/LeaderboardServer.server.lua` | `game.ServerScriptService.LeaderboardServer` | Script | 118 |
 | `ServerScriptService/LobbyServer.server.lua` | `game.ServerScriptService.LobbyServer` | Script | 464 |
 | `ServerScriptService/BotServer.server.lua` | `game.ServerScriptService.BotServer` | Script | 253 |
+| `ServerScriptService/AbilityServer.server.lua` | `game.ServerScriptService.AbilityServer` | Script | new |
 
-Total: 14 scripts. New RemoteEvents (Block, Move, Taunt, TutorialDone, ClaimGroup) are created by the server scripts at start-up, so nothing has to be added by hand.
+Total: 15 scripts. New RemoteEvents (Block, Move, Taunt, TutorialDone, ClaimGroup, UseAbility, UseBooster) are created by the server scripts at start-up, so nothing has to be added by hand.
 
 The source of truth is the Studio place. This repo is a copy for backup and for code-graph tools (Graphify).
