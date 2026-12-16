@@ -172,6 +172,8 @@ end
 -- camera shake
 local shakeUntil, shakePower = 0, 0
 local function shake(power, time)
+	-- a weaker shake never cuts a stronger one short
+	if os.clock() < shakeUntil and power < shakePower then return end
 	shakePower = power
 	shakeUntil = os.clock() + time
 end
@@ -212,6 +214,192 @@ local function burst(pos, color, amount)
 	light.Parent = p
 	TweenService:Create(light, TweenInfo.new(0.8), {Brightness = 0}):Play()
 	Debris:AddItem(p, 1.5)
+end
+
+------------------------------------------------------------------
+-- DUNK + SCORE EFFECTS (from the Baller Pass / shop). Made only on this screen, then cleaned up.
+------------------------------------------------------------------
+local RAINBOW = {Color3.fromRGB(255, 50, 50), Color3.fromRGB(255, 160, 30), Color3.fromRGB(255, 230, 40), Color3.fromRGB(60, 255, 100), Color3.fromRGB(60, 140, 255), Color3.fromRGB(180, 60, 255)}
+local function fxPart(props)
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Material = Enum.Material.Neon
+	for k, v in pairs(props) do p[k] = v end
+	p.Parent = workspace
+	return p
+end
+local function colorsOf(item)
+	if item.rainbow then return RAINBOW end
+	return {item.a or WHITE, item.b or item.a or WHITE}
+end
+-- where the floor is under a point (for shockwaves)
+local function floorUnder(pos)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore = {ball}
+	for _, a in ipairs(game:GetService("CollectionService"):GetTagged("HoopsActor")) do table.insert(ignore, a) end
+	params.FilterDescendantsInstances = ignore
+	local hit = workspace:Raycast(pos + Vector3.new(0, -1.5, 0), Vector3.new(0, -40, 0), params)
+	return hit and hit.Position or pos - Vector3.new(0, 10, 0)
+end
+local function ring(center, color, maxSize, time)
+	local r = fxPart({Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.3, 2, 2), Color = color, Transparency = 0.1,
+		CFrame = CFrame.new(center) * CFrame.Angles(0, 0, math.rad(90))})
+	TweenService:Create(r, TweenInfo.new(time or 0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{Size = Vector3.new(0.3, maxSize, maxSize), Transparency = 1}):Play()
+	Debris:AddItem(r, (time or 0.6) + 0.1)
+end
+-- a firework: a rocket flies up, then pops into sparks
+local function firework(from, color, height, delay)
+	task.delay(delay or 0, function()
+		local rocket = fxPart({Shape = Enum.PartType.Ball, Size = Vector3.new(0.5, 0.5, 0.5), Color = color, Position = from})
+		local a0 = Instance.new("Attachment", rocket)
+		a0.Position = Vector3.new(0, 0.25, 0)
+		local a1 = Instance.new("Attachment", rocket)
+		a1.Position = Vector3.new(0, -0.25, 0)
+		local tr = Instance.new("Trail")
+		tr.Attachment0, tr.Attachment1 = a0, a1
+		tr.Color = ColorSequence.new(color, WHITE)
+		tr.LightEmission = 1
+		tr.Lifetime = 0.35
+		tr.FaceCamera = true
+		tr.Parent = rocket
+		local top = from + Vector3.new((math.random() - 0.5) * 10, height or 22, (math.random() - 0.5) * 10)
+		local tw = TweenService:Create(rocket, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Position = top})
+		tw:Play()
+		tw.Completed:Wait()
+		rocket.Transparency = 1
+		burst(top, color, 80)
+		play("rim", 0.5, 0.5 + math.random() * 0.2) -- a pop
+		Debris:AddItem(rocket, 0.4)
+	end)
+end
+local function confetti(pos, colors, amount)
+	for i = 1, amount or 40 do
+		local c = colors[i % #colors + 1]
+		local bit = fxPart({Anchored = false, Size = Vector3.new(0.35, 0.05, 0.25), Color = c, Material = Enum.Material.SmoothPlastic,
+			CFrame = CFrame.new(pos) * CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6)})
+		bit.AssemblyLinearVelocity = Vector3.new((math.random() - 0.5) * 30, 18 + math.random() * 20, (math.random() - 0.5) * 30)
+		bit.AssemblyAngularVelocity = Vector3.new(math.random() * 20, math.random() * 20, math.random() * 20)
+		Debris:AddItem(bit, 2.5)
+	end
+end
+local function fireAt(pos, time)
+	local p = fxPart({Transparency = 1, Size = Vector3.new(2, 1, 2), Position = pos})
+	local f = Instance.new("Fire")
+	f.Size = 8
+	f.Heat = 15
+	f.Parent = p
+	task.delay(time or 1.2, function() f.Enabled = false end)
+	Debris:AddItem(p, (time or 1.2) + 1.5)
+end
+
+local SCORE_FX = {}
+function SCORE_FX.ScoreConfetti(pos, item)
+	confetti(pos, {Color3.fromRGB(255, 90, 190), Color3.fromRGB(60, 200, 255), Color3.fromRGB(255, 230, 40), Color3.fromRGB(90, 230, 120)}, 45)
+end
+function SCORE_FX.ScoreFireworks(pos, item)
+	local colors = colorsOf(item)
+	for i = 1, 4 do firework(pos, colors[i % #colors + 1], 10 + math.random() * 4, (i - 1) * 0.18) end
+end
+function SCORE_FX.ScoreFlames(pos, item)
+	fireAt(pos, 1.3)
+	burst(pos, item.a, 50)
+	ring(pos, item.b, 12, 0.5)
+end
+function SCORE_FX.ScoreCoins(pos, item)
+	for i = 1, 26 do
+		task.delay(i * 0.03, function()
+			local coin = fxPart({Anchored = false, Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.15, 0.8, 0.8), Color = item.a, Material = Enum.Material.Neon,
+				CFrame = CFrame.new(pos + Vector3.new((math.random() - 0.5) * 10, 9 + math.random() * 4, (math.random() - 0.5) * 10)) * CFrame.Angles(0, math.random() * 6, math.rad(90))})
+			coin.AssemblyAngularVelocity = Vector3.new(0, 20, 0)
+			Debris:AddItem(coin, 2)
+		end)
+	end
+	burst(pos, item.b, 40)
+end
+function SCORE_FX.ScoreSupernova(pos, item)
+	local nova = fxPart({Shape = Enum.PartType.Ball, Size = Vector3.new(1, 1, 1), Color = WHITE, Position = pos, Transparency = 0})
+	TweenService:Create(nova, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = Vector3.new(16, 16, 16), Transparency = 1}):Play()
+	Debris:AddItem(nova, 0.6)
+	ring(pos, RAINBOW[math.random(#RAINBOW)], 30, 0.7)
+	for i = 1, 6 do firework(pos, RAINBOW[i], 11 + math.random() * 4, 0.1 + (i - 1) * 0.12) end
+	confetti(pos, RAINBOW, 30)
+	edgeFlash(WHITE)
+end
+
+local DUNK_FX = {}
+function DUNK_FX.DunkShock(pos, item)
+	local floor = floorUnder(pos)
+	ring(floor + Vector3.new(0, 0.2, 0), item.a, 36, 0.7)
+	task.delay(0.12, function() ring(floor + Vector3.new(0, 0.2, 0), item.b, 26, 0.6) end)
+	shake(3, 0.35)
+end
+function DUNK_FX.DunkLightning(pos, item)
+	-- a zig-zag bolt from the sky to the rim
+	local points = {pos + Vector3.new(0, 40, 0)}
+	for i = 1, 6 do
+		local y = 40 - i * 6.6
+		table.insert(points, pos + Vector3.new((math.random() - 0.5) * 6, math.max(0, y), (math.random() - 0.5) * 6))
+	end
+	points[#points] = pos
+	for i = 1, #points - 1 do
+		local a, b = points[i], points[i + 1]
+		local seg = fxPart({Size = Vector3.new(0.4, 0.4, (b - a).Magnitude), Color = item.a, CFrame = CFrame.lookAt((a + b) / 2, b)})
+		TweenService:Create(seg, TweenInfo.new(0.45), {Transparency = 1}):Play()
+		Debris:AddItem(seg, 0.5)
+	end
+	burst(pos, item.b, 70)
+	edgeFlash(item.a)
+	shake(3, 0.4)
+end
+function DUNK_FX.DunkMeteor(pos, item)
+	local meteor = fxPart({Shape = Enum.PartType.Ball, Size = Vector3.new(3, 3, 3), Color = item.a, Position = pos + Vector3.new(12, 35, 0)})
+	local f = Instance.new("Fire")
+	f.Size = 10
+	f.Parent = meteor
+	local tw = TweenService:Create(meteor, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {Position = pos})
+	tw:Play()
+	tw.Completed:Connect(function()
+		meteor:Destroy()
+		burst(pos, item.b, 100)
+		fireAt(pos, 1)
+		ring(floorUnder(pos) + Vector3.new(0, 0.2, 0), item.a, 30, 0.6)
+		shake(4, 0.45)
+	end)
+end
+function DUNK_FX.DunkGalaxy(pos, item)
+	local hole = fxPart({Shape = Enum.PartType.Ball, Size = Vector3.new(0.5, 0.5, 0.5), Color = Color3.new(0, 0, 0), Material = Enum.Material.SmoothPlastic, Position = pos})
+	local glowRing = fxPart({Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.2, 1, 1), Color = item.a, CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.rad(90))})
+	TweenService:Create(hole, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = Vector3.new(6, 6, 6)}):Play()
+	TweenService:Create(glowRing, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = Vector3.new(0.2, 11, 11)}):Play()
+	task.delay(0.7, function()
+		TweenService:Create(hole, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {Size = Vector3.new(0.1, 0.1, 0.1)}):Play()
+		TweenService:Create(glowRing, TweenInfo.new(0.25), {Size = Vector3.new(0.2, 0.1, 0.1), Transparency = 1}):Play()
+		task.wait(0.25)
+		burst(pos, item.b, 90)
+		burst(pos, item.a, 60)
+		shake(3, 0.35)
+	end)
+	Debris:AddItem(hole, 1.1)
+	Debris:AddItem(glowRing, 1.1)
+end
+function DUNK_FX.DunkSparks(pos, item)
+	for i = 0, 4 do task.delay(i * 0.12, function() burst(pos, i % 2 == 0 and item.a or item.b, 40) end) end
+end
+
+-- play the effect `id` at `pos` (returns true if there was one)
+local function playItemFx(id, pos)
+	local item = id and Config.ITEM_BY_ID[id]
+	local f = item and (SCORE_FX[id] or DUNK_FX[id])
+	if not f or not pos then return false end
+	local ok, err = pcall(f, pos, item)
+	if not ok then warn("effect " .. id .. ": " .. tostring(err)) end
+	return ok
 end
 
 local function shortName(name)
@@ -470,6 +658,7 @@ GameFx.OnClientEvent:Connect(function(kind, data)
 	local me = data.name == player.Name
 	if kind == "score" then
 		play("swish", 1)
+		playItemFx(data.fx, data.pos) -- the scorer's dunk / score effect (fireworks etc.)
 		local big3 = data.pts == 3
 		if data.kind == "dunk" then
 			play("dunk", 1)
@@ -557,6 +746,21 @@ GameFx.OnClientEvent:Connect(function(kind, data)
 		play("levelup", 0.8)
 		bigText("CHALLENGE COMPLETE!", GOLD)
 		feedLine(data.text .. "  +$" .. data.cash .. "  +" .. data.xp .. " XP", GOLD)
+	elseif kind == "ability" then
+		-- someone switched on their AURA ABILITY
+		local def = Config.ABILITIES[data.id]
+		if def then
+			play("levelup", me and 0.8 or 0.4, 1.3)
+			feedLine(shortName(data.name) .. " used " .. string.upper(def.name) .. "!", def.color)
+			if me then bigText(string.upper(def.name) .. "!", def.color) edgeFlash(def.color) end
+			for _, a in ipairs(game:GetService("CollectionService"):GetTagged("HoopsActor")) do
+				local root = a.Name == data.name and a:FindFirstChild("HumanoidRootPart")
+				if root then
+					burst(root.Position, def.color, 50)
+					ring(root.Position - Vector3.new(0, 2.8, 0), def.color, 14, 0.5)
+				end
+			end
+		end
 	elseif kind == "daily" then
 		showDaily(data)
 	elseif kind == "unlock" then

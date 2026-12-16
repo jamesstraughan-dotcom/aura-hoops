@@ -35,8 +35,8 @@ local gui = Instance.new("ScreenGui")
 gui.Name = "HoopsHUD"
 gui.ResetOnSpawn = false
 
-local HELP_KEYS = "HOLD E/CLICK: Shoot  |  E at rim: Dunk  |  E on D: Block  |  Q: Pass  |  R: Crossover  |  T: Step-back  |  G: Spin  |  F: Steal  |  SHIFT: Sprint"
-local HELP_PAD = "RT: Shoot / Block  |  X: Pass  |  Y: Crossover  |  LB: Step-back  |  RB: Spin  |  B: Steal  |  LT: Sprint"
+local HELP_KEYS = "HOLD E/CLICK: Shoot  |  E at rim: Dunk  |  E on D: Block  |  Q: Pass  |  R: Crossover  |  T: Step-back  |  G: Spin  |  F: Steal  |  V: Aura  |  SHIFT: Sprint"
+local HELP_PAD = "RT: Shoot / Block  |  X: Pass  |  Y: Crossover  |  LB: Step-back  |  RB: Spin  |  B: Steal  |  D-pad DOWN: Aura  |  LT: Sprint"
 local help = Instance.new("TextLabel")
 help.Size = UDim2.new(0, 900, 0, 30)
 help.AnchorPoint = Vector2.new(0.5, 1)
@@ -393,14 +393,14 @@ local function startShot()
 		return
 	end
 	-- close to the hoop: dunk it (no meter). We tell the server what we showed so it matches.
-	if distanceToHoop() <= Config.DUNK_RANGE then
+	if distanceToHoop() <= Config.dunkRange(player.Character) then
 		Shoot:FireServer("start", "dunk")
 		return
 	end
 	charging = true
 	chargeStart = os.clock()
 	local level = player:GetAttribute("Level") or 1
-	local half = Config.greenHalfWidth(distanceToHoop()) * Config.Effects.greenMultiplier(Config.perk(player.Character, "Accuracy")) * Config.rookieAssist(level)
+	local half = Config.greenHalfWidth(distanceToHoop()) * Config.Effects.greenMultiplier(Config.perk(player.Character, "Accuracy")) * Config.rookieAssist(level) * Config.abilityGreen(player.Character)
 	greenZone.Position = UDim2.new(0, 0, 1 - GREEN_CENTER, 0)
 	greenZone.Size = UDim2.new(1, 0, half * 2, 0)
 	fill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
@@ -561,6 +561,14 @@ local function taunt(index)
 	TauntRemote:FireServer(index or math.random(1, #Config.TAUNTS))
 end
 
+-- AURA ABILITY: V / AURA button / D-pad down
+local function useAbility()
+	local UseAbility = remotes:FindFirstChild("UseAbility") -- made by AbilityServer
+	-- not onCourt(): a solo player in Free Play has no team but can still use it
+	if player:GetAttribute("InMenu") == true or not UseAbility then return end
+	UseAbility:FireServer()
+end
+
 ------------------------------------------------------------------
 -- KEYBOARD, MOUSE AND CONTROLLER
 ------------------------------------------------------------------
@@ -585,6 +593,8 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		spinMove()
 	elseif input.KeyCode == Enum.KeyCode.DPadUp then
 		taunt()
+	elseif input.KeyCode == Enum.KeyCode.V or input.KeyCode == Enum.KeyCode.DPadDown then
+		useAbility()
 	else
 		local n = ({[Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3, [Enum.KeyCode.Four] = 4})[input.KeyCode]
 		if n and os.clock() - lastMyScore <= Config.TAUNT_WINDOW then taunt(n) end
@@ -636,6 +646,7 @@ local moveB = touchButton("Move", "CROSS", 64, UDim2.new(1, -306, 1, -112), PURP
 local stepB = touchButton("StepBack", "STEP BACK", 56, UDim2.new(1, -384, 1, -96), Color3.fromRGB(40, 150, 200))
 local spinB = touchButton("Spin", "SPIN", 56, UDim2.new(1, -290, 1, -186), Color3.fromRGB(200, 90, 200))
 local tauntB = touchButton("Taunt", "🔥", 56, UDim2.new(1, -208, 1, -236), Color3.fromRGB(255, 120, 30))
+local auraB = touchButton("Aura", "AURA", 60, UDim2.new(1, -300, 1, -256), Color3.fromRGB(255, 160, 30))
 
 -- hold-to-shoot: track the finger that pressed SHOOT until it lifts (even if it slides off)
 local shootInput = nil
@@ -658,12 +669,90 @@ moveB.Activated:Connect(crossover)
 stepB.Activated:Connect(stepBack)
 spinB.Activated:Connect(spinMove)
 tauntB.Activated:Connect(function() taunt() end)
+auraB.Activated:Connect(useAbility)
+
+------------------------------------------------------------------
+-- AURA ABILITY BADGE (bottom left): what you have on, and when it's ready
+------------------------------------------------------------------
+local auraBox = Instance.new("Frame")
+auraBox.Size = UDim2.new(0, 190, 0, 46)
+auraBox.Position = UDim2.new(0, 12, 0, 274) -- under the SHOP / PASS buttons
+auraBox.BackgroundColor3 = Color3.fromRGB(15, 10, 30)
+auraBox.BackgroundTransparency = 0.2
+auraBox.Visible = false
+auraBox.Parent = gui
+Instance.new("UICorner", auraBox).CornerRadius = UDim.new(0, 8)
+local auraStroke = Instance.new("UIStroke", auraBox)
+auraStroke.Thickness = 2
+local auraFill = Instance.new("Frame")
+auraFill.BorderSizePixel = 0
+auraFill.BackgroundTransparency = 0.55
+auraFill.Size = UDim2.new(0, 0, 1, 0)
+auraFill.Parent = auraBox
+Instance.new("UICorner", auraFill).CornerRadius = UDim.new(0, 8)
+local auraName = Instance.new("TextLabel")
+auraName.BackgroundTransparency = 1
+auraName.Size = UDim2.new(1, -12, 0, 22)
+auraName.Position = UDim2.new(0, 6, 0, 3)
+auraName.Font = Enum.Font.GothamBlack
+auraName.TextScaled = true
+auraName.TextXAlignment = Enum.TextXAlignment.Left
+auraName.TextColor3 = Color3.new(1, 1, 1)
+auraName.Parent = auraBox
+local auraState = Instance.new("TextLabel")
+auraState.BackgroundTransparency = 1
+auraState.Size = UDim2.new(1, -12, 0, 16)
+auraState.Position = UDim2.new(0, 6, 0, 26)
+auraState.Font = Enum.Font.GothamBold
+auraState.TextScaled = true
+auraState.TextXAlignment = Enum.TextXAlignment.Left
+auraState.Parent = auraBox
+RunService.Heartbeat:Connect(function()
+	local id = player:GetAttribute("Equipped_Ability")
+	local item = id and Config.ITEM_BY_ID[id]
+	local def = item and Config.ABILITIES[item.ability]
+	local c = player.Character
+	local show = def ~= nil and player:GetAttribute("InMenu") ~= true and c ~= nil
+	auraBox.Visible = show
+	auraB.Visible = show and touchGui.Enabled
+	if not show then return end
+	local t = workspace:GetServerTimeNow()
+	local untilT = (c and c:GetAttribute("AuraAbility") == item.ability) and (c:GetAttribute("AuraUntil") or 0) or 0
+	local readyAt = player:GetAttribute("AuraReadyAt") or 0
+	auraStroke.Color = def.color
+	auraFill.BackgroundColor3 = def.color
+	auraName.Text = (item.icon or "") .. " " .. string.upper(def.name)
+	local key = Config.isTouch() and "AURA" or (Config.isGamepad() and "D-pad DOWN" or "V")
+	if Config.isRanked() and not Config.ABILITIES_IN_RANKED then
+		auraState.Text = "Off in Ranked"
+		auraState.TextColor3 = Color3.fromRGB(190, 180, 210)
+		auraFill.Size = UDim2.new(0, 0, 1, 0)
+	elseif untilT > t then
+		auraState.Text = string.format("ACTIVE  %.1fs", untilT - t)
+		auraState.TextColor3 = def.color
+		auraFill.Size = UDim2.new((untilT - t) / def.duration, 0, 1, 0)
+	elseif readyAt > t then
+		auraState.Text = string.format("Recharging  %ds", math.ceil(readyAt - t))
+		auraState.TextColor3 = Color3.fromRGB(190, 180, 210)
+		auraFill.Size = UDim2.new(1 - (readyAt - t) / def.cooldown, 0, 1, 0)
+	elseif def.needMakes and (c:GetAttribute("HeatMakes") or 0) < def.needMakes then
+		local n = c:GetAttribute("HeatMakes") or 0
+		auraState.Text = "Score to charge  " .. n .. "/" .. def.needMakes
+		auraState.TextColor3 = Color3.fromRGB(190, 180, 210)
+		auraFill.Size = UDim2.new(n / def.needMakes, 0, 1, 0)
+	else
+		auraState.Text = "READY!  Press " .. key
+		auraState.TextColor3 = Color3.fromRGB(90, 230, 120)
+		auraFill.Size = UDim2.new(1, 0, 1, 0)
+	end
+	auraB.BackgroundTransparency = auraState.TextColor3 == Color3.fromRGB(90, 230, 120) and 0.1 or 0.6
+end)
 
 -- the SHOOT button says what it will do
 RunService.Heartbeat:Connect(function()
 	if not touchGui.Enabled then return end
 	if iHaveBall() then
-		shootB.Text = distanceToHoop() <= Config.DUNK_RANGE and "DUNK" or "SHOOT"
+		shootB.Text = distanceToHoop() <= Config.dunkRange(player.Character) and "DUNK" or "SHOOT"
 		shootB.BackgroundColor3 = Color3.fromRGB(40, 170, 80)
 	else
 		shootB.Text = "BLOCK"

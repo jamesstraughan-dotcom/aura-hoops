@@ -71,16 +71,17 @@ text(shop, {Size = UDim2.new(0, 300, 0, 34), Position = UDim2.new(0, 14, 0, 8), 
 local shopCash = text(shop, {Size = UDim2.new(0, 200, 0, 26), Position = UDim2.new(1, -250, 0, 12), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = Color3.fromRGB(90, 230, 120), Text = "$0"})
 local shopClose = button(shop, {Size = UDim2.new(0, 30, 0, 30), Position = UDim2.new(1, -38, 0, 8), BackgroundColor3 = Color3.fromRGB(200, 60, 60), Text = "X"})
 text(shop, {Size = UDim2.new(1, -28, 0, 18), Position = UDim2.new(0, 14, 0, 44), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(190, 180, 210), Font = Enum.Font.Gotham,
-	Text = "Buy with cash (or Robux on classic items). 4 WEEKLY DEALS are 25% off. Gold items come from the Baller Pass."})
+	Text = "Buy with cash (or Robux on classic items). 4 WEEKLY DEALS are 25% off. Gold items come from the Baller Pass. Abilities: Locker > ABILITY."})
 
-local tabs = make("Frame", {Size = UDim2.new(1, -28, 0, 34), Position = UDim2.new(0, 14, 0, 70), BackgroundTransparency = 1}, shop)
-make("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder, FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8)}, tabs)
-local grid = make("ScrollingFrame", {Size = UDim2.new(1, -28, 1, -122), Position = UDim2.new(0, 14, 0, 112), BackgroundTransparency = 1, ScrollBarThickness = 6, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new()}, shop)
+local tabs = make("Frame", {Size = UDim2.new(1, -28, 0, 62), Position = UDim2.new(0, 14, 0, 68), BackgroundTransparency = 1}, shop)
+make("UIGridLayout", {SortOrder = Enum.SortOrder.LayoutOrder, CellSize = UDim2.new(0.2, -6, 0, 28), CellPadding = UDim2.new(0, 6, 0, 6)}, tabs)
+local grid = make("ScrollingFrame", {Size = UDim2.new(1, -28, 1, -148), Position = UDim2.new(0, 14, 0, 138), BackgroundTransparency = 1, ScrollBarThickness = 6, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new()}, shop)
 make("UIGridLayout", {SortOrder = Enum.SortOrder.LayoutOrder, CellSize = UDim2.new(0, 142, 0, 206), CellPadding = UDim2.new(0, 10, 0, 10)}, grid)
 
 local currentTab = "Kit"
 local tabButtons = {}
-local tabNames = {Kit = "KITS", Aura = "AURAS", Headband = "HEADBANDS", Shoes = "SHOES"}
+local tabNames = {Kit = "KITS", Aura = "AURAS", Headband = "HEADBANDS", Shoes = "SHOES", Trail = "TRAILS", Ball = "BALLS",
+	Title = "TITLES", DunkFx = "DUNK FX", ScoreFx = "SCORE FX", Ability = "ABILITY"}
 
 ------------------------------------------------------------------
 -- 3D PREVIEWS: a little player model wearing the item
@@ -162,6 +163,21 @@ local function buildMannequin(item)
 			block(m, "Sparkle", Vector3.new(s, s, s), Vector3.new(rng:NextNumber(-2, 2), rng:NextNumber(0.5, 7), rng:NextNumber(-1.4, 1.4)), colors[i % #colors + 1], true)
 		end
 	end
+	if item.cat == "Trail" then
+		-- a streak flowing out behind the player
+		local colors = item.rainbow and RAINBOW or {item.a, item.b or item.a}
+		for i = 1, 10 do
+			local c = colors[(i - 1) % #colors + 1]
+			block(m, "Streak", Vector3.new(1.6, 3.6 - i * 0.22, 0.7), Vector3.new(0, 3.4, 0.8 + i * 0.7), c, true, 0.15 + i * 0.075)
+		end
+	end
+	if item.cat == "Ball" then
+		-- holding a glowing ball
+		local b = block(m, "Ball", Vector3.new(1.5, 1.5, 1.5), Vector3.new(1.5, 2.6, -0.9), item.a, true)
+		b.Shape = Enum.PartType.Ball
+		local halo = block(m, "Halo", Vector3.new(2.1, 2.1, 2.1), Vector3.new(1.5, 2.6, -0.9), item.b or item.a, true, 0.75)
+		halo.Shape = Enum.PartType.Ball
+	end
 	m.PrimaryPart = head
 	return m
 end
@@ -172,10 +188,34 @@ local FOCUS = {
 	Aura = {target = Vector3.new(0, 3.4, 0), dist = 10, h = 0.15},
 	Headband = {target = Vector3.new(0, 5.6, 0), dist = 4.2, h = 0.25},
 	Shoes = {target = Vector3.new(0, 0.5, -0.1), dist = 4.3, h = 0.02},
+	Trail = {target = Vector3.new(0, 3.3, 2.5), dist = 12, h = 0.15},
+	Ball = {target = Vector3.new(0.8, 3, -0.4), dist = 7, h = 0.15},
 }
+-- these show a picture card instead of a 3D model
+local ICON_CATS = {Title = true, DunkFx = true, ScoreFx = true, Ability = true}
 
 local spinning = {} -- viewports that slowly turn
+local function iconCard(parent, item, size, position)
+	local f = make("Frame", {Size = size, Position = position or UDim2.new(), BackgroundColor3 = Color3.fromRGB(24, 18, 40)}, parent)
+	corner(f, 6)
+	local main = item.a or GOLD
+	make("UIGradient", {Rotation = 90, Color = ColorSequence.new(main:Lerp(Color3.new(0, 0, 0), 0.55), Color3.fromRGB(24, 18, 40))}, f)
+	if item.cat == "Title" then
+		local t = text(f, {Size = UDim2.new(1, -12, 0.4, 0), Position = UDim2.new(0, 6, 0.3, 0), Font = Enum.Font.GothamBlack, Text = item.text or item.name, TextColor3 = main})
+		make("UIStroke", {Thickness = 2, Color = main:Lerp(Color3.new(0, 0, 0), 0.55)}, t)
+		if item.rainbow then
+			make("UIGradient", {Color = ColorSequence.new({ColorSequenceKeypoint.new(0, RAINBOW[1]), ColorSequenceKeypoint.new(0.33, RAINBOW[3]), ColorSequenceKeypoint.new(0.66, RAINBOW[5]), ColorSequenceKeypoint.new(1, RAINBOW[6])})}, t)
+		end
+	else
+		text(f, {Size = UDim2.new(1, 0, 0.62, 0), Position = UDim2.new(0, 0, 0.08, 0), Font = Enum.Font.GothamBlack, Text = item.icon or "?", TextColor3 = WHITE})
+		local kind = item.cat == "Ability" and "AURA ABILITY" or item.cat == "DunkFx" and "PLAYS WHEN YOU DUNK" or "PLAYS WHEN YOU SCORE"
+		text(f, {Size = UDim2.new(1, -10, 0.16, 0), Position = UDim2.new(0, 5, 0.76, 0), Font = Enum.Font.GothamBold, Text = kind, TextColor3 = main})
+	end
+	return f
+end
+
 local function preview(parent, item, size, position, spin)
+	if ICON_CATS[item.cat] then return iconCard(parent, item, size, position) end
 	local vp = Instance.new("ViewportFrame")
 	vp.Size = size
 	vp.Position = position or UDim2.new()
@@ -217,7 +257,25 @@ local DESCRIPTIONS = {
 	Aura = "A glowing aura with sparkles that rise around you while you play.",
 	Headband = "A headband that sits on your forehead.",
 	Shoes = "A pair of basketball kicks with a coloured sole.",
+	Trail = "A glowing streak that follows you when you run.",
+	Ball = "Your ball skin. The ball glows like this while you have it, and on your shots.",
+	Title = "Glowing words over your head that everyone can see.",
+	DunkFx = "Plays at the rim for everyone when you dunk.",
+	ScoreFx = "Plays at the rim for everyone when you score.",
+	Ability = "Your Aura Ability. Press V (phone: AURA, controller: D-pad down) in a game. One per match, then it recharges. Off in Ranked.",
 }
+-- the words for an item (abilities and effects have their own)
+local function describe(item)
+	local def = item.ability and Config.ABILITIES[item.ability]
+	if def then return def.info .. "  Recharges in " .. def.cooldown .. " s. One per match, off in Ranked." end
+	return (item.info and (item.info .. " ") or "") .. DESCRIPTIONS[item.cat]
+end
+-- "Free pass tier 8" / "Premium pass tier 12"
+local function passText(item)
+	local tier, track = Config.passTierOf(item.id)
+	if not tier then return "Baller Pass" end
+	return (track == "free" and "FREE pass tier " or "Premium pass tier ") .. tier
+end
 
 -- the big preview window (opens when you click an item)
 local detail = make("Frame", {Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = DARK, Visible = false, ZIndex = 5}, shop)
@@ -243,14 +301,14 @@ local function showDetail(item)
 	detailName.Text = item.name
 	detailKind.Text = (item.source == "Pass" and "BALLER PASS " or item.source == "Level" and "FREE LEVEL REWARD " or "SHOP ") .. string.upper(item.cat)
 	detailKind.TextColor3 = item.source == "Pass" and GOLD or item.source == "Level" and Color3.fromRGB(80, 210, 255) or Color3.fromRGB(90, 230, 120)
-	detailInfo.Text = DESCRIPTIONS[item.cat] .. (item.neon and " This one glows!" or "") .. (item.rainbow and " Cycles through every colour." or "")
+	detailInfo.Text = describe(item) .. (item.neon and " This one glows!" or "") .. (item.rainbow and " Cycles through every colour." or "")
 	local have = owned()
 	local cash = player:GetAttribute("Cash") or 0
 	if have[item.id] then
 		local on = player:GetAttribute("Equipped_" .. item.cat) == item.id
 		detailHow.Text = "You own this"
 		detailHow.TextColor3 = Color3.fromRGB(90, 230, 120)
-		local b = button(detailButtons, {Size = UDim2.new(0, 200, 1, 0), BackgroundColor3 = on and GOLD or PURPLE, TextColor3 = on and DARK or WHITE, Text = on and "TAKE OFF" or "WEAR IT", ZIndex = 6})
+		local b = button(detailButtons, {Size = UDim2.new(0, 200, 1, 0), BackgroundColor3 = on and GOLD or PURPLE, TextColor3 = on and DARK or WHITE, Text = on and (item.cat == "Ability" and "UNEQUIP" or "TAKE OFF") or (item.cat == "Ability" and "EQUIP" or "WEAR IT"), ZIndex = 6})
 		b.MouseButton1Click:Connect(function() EquipItem:FireServer(item.cat, (not on) and item.id or nil) end)
 	elseif item.source == "Shop" then
 		local price = Config.priceOf(item)
@@ -269,9 +327,7 @@ local function showDetail(item)
 		detailHow.Text = "FREE! Reach level " .. lvl .. " to unlock it"
 		detailHow.TextColor3 = Color3.fromRGB(80, 210, 255)
 	else
-		local tier = "?"
-		for t, r in pairs(Config.PASS_REWARDS) do if r.item == item.id then tier = t end end
-		detailHow.Text = "Unlocks at Baller Pass tier " .. tier
+		detailHow.Text = "Unlocks at " .. passText(item)
 		detailHow.TextColor3 = GOLD
 	end
 	detail.Visible = true
@@ -296,11 +352,11 @@ local function renderShop()
 			local open = make("TextButton", {Size = UDim2.new(1, 0, 0, 150), BackgroundTransparency = 1, Text = ""}, card)
 			open.MouseButton1Click:Connect(function() showDetail(item) end)
 			text(card, {Size = UDim2.new(1, -12, 0, 20), Position = UDim2.new(0, 6, 0, 116), Text = item.name})
-			local tag = item.source == "Pass" and "BALLER PASS  (tap to view)" or item.source == "Level" and "FREE LEVEL REWARD" or "SHOP  (tap to view)"
+			local tag = item.source == "Pass" and (select(2, Config.passTierOf(item.id)) == "free" and "FREE PASS REWARD" or "BALLER PASS  (tap to view)") or item.source == "Level" and "FREE LEVEL REWARD" or "SHOP  (tap to view)"
 			text(card, {Size = UDim2.new(1, -12, 0, 14), Position = UDim2.new(0, 6, 0, 138), Font = Enum.Font.Gotham, TextColor3 = item.source == "Pass" and GOLD or item.source == "Level" and Color3.fromRGB(80, 210, 255) or Color3.fromRGB(190, 180, 210), Text = tag})
 			if have[item.id] then
 				local on = equipped == item.id
-				local b = button(card, {Size = UDim2.new(1, -16, 0, 34), Position = UDim2.new(0, 8, 1, -42), BackgroundColor3 = on and GOLD or PURPLE, TextColor3 = on and DARK or WHITE, Text = on and "WEARING" or "WEAR"})
+				local b = button(card, {Size = UDim2.new(1, -16, 0, 34), Position = UDim2.new(0, 8, 1, -42), BackgroundColor3 = on and GOLD or PURPLE, TextColor3 = on and DARK or WHITE, Text = on and (item.cat == "Ability" and "EQUIPPED" or "WEARING") or (item.cat == "Ability" and "EQUIP" or "WEAR")})
 				b.MouseButton1Click:Connect(function()
 					EquipItem:FireServer(item.cat, (not on) and item.id or nil)
 				end)
@@ -323,9 +379,7 @@ local function renderShop()
 				for l, id in pairs(Config.LEVEL_REWARDS) do if id == item.id then lvl = l end end
 				text(card, {Size = UDim2.new(1, -16, 0, 30), Position = UDim2.new(0, 8, 1, -40), TextColor3 = Color3.fromRGB(80, 210, 255), Text = "Free at level " .. lvl})
 			else
-				local tier = "?"
-				for t, r in pairs(Config.PASS_REWARDS) do if r.item == item.id then tier = t end end
-				text(card, {Size = UDim2.new(1, -16, 0, 30), Position = UDim2.new(0, 8, 1, -40), TextColor3 = GOLD, Text = "Pass tier " .. tier})
+				text(card, {Size = UDim2.new(1, -16, 0, 30), Position = UDim2.new(0, 8, 1, -40), TextColor3 = GOLD, Text = passText(item)})
 			end
 		end
 	end
@@ -333,71 +387,161 @@ local function renderShop()
 end
 
 for _, cat in ipairs(Config.CATEGORIES) do
-	local b = button(tabs, {Size = UDim2.new(0, 140, 1, 0), BackgroundColor3 = CARD, Text = tabNames[cat], LayoutOrder = table.find(Config.CATEGORIES, cat)})
+	local b = button(tabs, {BackgroundColor3 = CARD, Text = tabNames[cat] or string.upper(cat), LayoutOrder = table.find(Config.CATEGORIES, cat)})
 	b.MouseButton1Click:Connect(function() currentTab = cat detail.Visible = false renderShop() end)
 	tabButtons[cat] = b
 end
 
 ------------------------------------------------------------------
--- BALLER PASS
+-- BALLER PASS: each tier is a column. Top = FREE track (everyone), bottom = PREMIUM track (pass owners).
 ------------------------------------------------------------------
-local pass = make("Frame", {Name = "PassWindow", Size = UDim2.new(0, 640, 0, 460), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 15), BackgroundColor3 = DARK, Visible = false}, gui)
-Config.fitToScreen(pass, 640, 490)
+local UseBooster = remotes:WaitForChild("UseBooster", 30)
+local SOFT = Color3.fromRGB(190, 180, 210)
+local LIME = Color3.fromRGB(90, 230, 120)
+local pass = make("Frame", {Name = "PassWindow", Size = UDim2.new(0, 700, 0, 490), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), BackgroundColor3 = DARK, Visible = false}, gui)
+Config.fitToScreen(pass, 700, 580) -- room for the top bar too
 corner(pass, 12)
 make("UIStroke", {Color = GOLD, Thickness = 2}, pass)
-text(pass, {Size = UDim2.new(0, 300, 0, 34), Position = UDim2.new(0, 14, 0, 8), TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamBlack, TextColor3 = GOLD, Text = "BALLER PASS"})
+text(pass, {Size = UDim2.new(0, 300, 0, 34), Position = UDim2.new(0, 14, 0, 8), TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamBlack, TextColor3 = GOLD, Text = "BALLER PASS  SEASON 1"})
 local passClose = button(pass, {Size = UDim2.new(0, 30, 0, 30), Position = UDim2.new(1, -38, 0, 8), BackgroundColor3 = Color3.fromRGB(200, 60, 60), Text = "X"})
-local tierText = text(pass, {Size = UDim2.new(0, 300, 0, 22), Position = UDim2.new(0, 14, 0, 48), TextXAlignment = Enum.TextXAlignment.Left, Text = "Tier 0 / 40"})
-local tierBack = make("Frame", {Size = UDim2.new(0, 360, 0, 14), Position = UDim2.new(0, 14, 0, 76), BackgroundColor3 = Color3.fromRGB(50, 40, 70)}, pass)
+local tierText = text(pass, {Size = UDim2.new(0, 360, 0, 22), Position = UDim2.new(0, 14, 0, 48), TextXAlignment = Enum.TextXAlignment.Left, Text = "Tier 0 / 40"})
+local tierBack = make("Frame", {Size = UDim2.new(0, 380, 0, 14), Position = UDim2.new(0, 14, 0, 76), BackgroundColor3 = Color3.fromRGB(50, 40, 70)}, pass)
 corner(tierBack, 6)
 local tierFill = make("Frame", {Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = GOLD}, tierBack)
 corner(tierFill, 6)
-local buyPass = button(pass, {Size = UDim2.new(0, 220, 0, 44), Position = UDim2.new(1, -234, 0, 46), BackgroundColor3 = GOLD, TextColor3 = DARK, Text = "BUY PASS  R$ " .. Config.PASS_PRICE})
+local buyPass = button(pass, {Size = UDim2.new(0, 250, 0, 44), Position = UDim2.new(1, -290, 0, 44), BackgroundColor3 = GOLD, TextColor3 = DARK, Text = "UNLOCK PREMIUM  R$ " .. Config.PASS_PRICE})
 buyPass.MouseButton1Click:Connect(function() MarketplaceService:PromptGamePassPurchase(player, Config.PASS_ID) end)
-text(pass, {Size = UDim2.new(1, -28, 0, 16), Position = UDim2.new(0, 14, 0, 98), TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.Gotham, TextColor3 = Color3.fromRGB(190, 180, 210),
-	Text = "Earn tiers with XP from playing (" .. Config.PASS_XP_PER_TIER .. " XP per tier). Everyone gets $" .. Config.PASS_FREE_CASH .. " every 5 tiers. Pass owners get every reward."})
-local list = make("ScrollingFrame", {Size = UDim2.new(1, -28, 1, -132), Position = UDim2.new(0, 14, 0, 122), BackgroundTransparency = 1, ScrollBarThickness = 6, AutomaticCanvasSize = Enum.AutomaticSize.X, CanvasSize = UDim2.new(), ScrollingDirection = Enum.ScrollingDirection.X}, pass)
+local buyHint = text(pass, {Size = UDim2.new(0, 250, 0, 16), Position = UDim2.new(1, -290, 0, 92), Font = Enum.Font.GothamBold, TextColor3 = GOLD,
+	Text = "Get HEAT CHECK + 2x XP boosters right now!"})
+text(pass, {Size = UDim2.new(0, 380, 0, 16), Position = UDim2.new(0, 14, 0, 96), TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.Gotham, TextColor3 = SOFT,
+	Text = "Earn tiers with XP from playing (" .. Config.PASS_XP_PER_TIER .. " XP per tier). Premium fills " .. math.floor(Config.PASS_OWNER_XP_BONUS * 100) .. "% faster."})
+
+-- BOOSTERS row: how many you have, USE buttons and the time left
+local boostRow = make("Frame", {Size = UDim2.new(1, -28, 0, 34), Position = UDim2.new(0, 14, 0, 118), BackgroundColor3 = CARD}, pass)
+corner(boostRow, 8)
+make("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder, FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 10), VerticalAlignment = Enum.VerticalAlignment.Center}, boostRow)
+make("UIPadding", {PaddingLeft = UDim.new(0, 10)}, boostRow)
+text(boostRow, {Size = UDim2.new(0, 90, 0, 20), TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamBlack, TextColor3 = Color3.fromRGB(80, 210, 255), Text = "BOOSTERS", LayoutOrder = 0})
+local boostLabels, boostButtons = {}, {}
+local boosterCounts -- set just below
+for i, kind in ipairs(Config.BOOSTER_ORDER) do
+	boostLabels[kind] = text(boostRow, {Size = UDim2.new(0, 170, 0, 20), TextXAlignment = Enum.TextXAlignment.Left, Text = "", LayoutOrder = i * 2 - 1})
+	local b = button(boostRow, {Size = UDim2.new(0, 70, 0, 26), BackgroundColor3 = GREEN, Text = "USE", LayoutOrder = i * 2})
+	b.MouseButton1Click:Connect(function()
+		if UseBooster and (boosterCounts()[kind] or 0) > 0 then UseBooster:FireServer(kind) end
+	end)
+	boostButtons[kind] = b
+end
+boosterCounts = function()
+	local ok, t = pcall(function() return HttpService:JSONDecode(player:GetAttribute("Boosters") or "{}") end)
+	return ok and t or {}
+end
+local function boostLeft(kind)
+	return math.max(0, (player:GetAttribute("BoostEnds_" .. kind) or 0) - workspace:GetServerTimeNow())
+end
+local function renderBoosters()
+	local counts = boosterCounts()
+	for _, kind in ipairs(Config.BOOSTER_ORDER) do
+		local n = counts[kind] or 0
+		local left = boostLeft(kind)
+		local def = Config.BOOSTERS[kind]
+		boostLabels[kind].Text = def.name .. " x" .. n .. (left > 0 and string.format("  ON %d:%02d", left // 60, left % 60) or "")
+		boostLabels[kind].TextColor3 = left > 0 and LIME or WHITE
+		boostButtons[kind].BackgroundColor3 = n > 0 and GREEN or GREY
+		boostButtons[kind].AutoButtonColor = n > 0
+	end
+end
+
+local list = make("ScrollingFrame", {Size = UDim2.new(1, -28, 1, -172), Position = UDim2.new(0, 14, 0, 160), BackgroundTransparency = 1, ScrollBarThickness = 6, AutomaticCanvasSize = Enum.AutomaticSize.X, CanvasSize = UDim2.new(), ScrollingDirection = Enum.ScrollingDirection.X}, pass)
 make("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder, FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8)}, list)
+-- track names down the left
+local trackKey = make("Frame", {Size = UDim2.new(0, 34, 1, -10), BackgroundTransparency = 1, LayoutOrder = 0}, list)
+text(trackKey, {Size = UDim2.new(1, 0, 0.5, -24), Position = UDim2.new(0, 0, 0, 28), Rotation = 0, Font = Enum.Font.GothamBlack, TextColor3 = LIME, Text = "F\nR\nE\nE", TextScaled = false, TextSize = 16})
+text(trackKey, {Size = UDim2.new(1, 0, 0.5, -24), Position = UDim2.new(0, 0, 0.5, 8), Font = Enum.Font.GothamBlack, TextColor3 = GOLD, Text = "P\nR\nE\nM\nI\nU\nM", TextScaled = false, TextSize = 16})
+
+-- one reward box (free or premium half of a tier)
+local function rewardBox(card, rewards, y, h, color, status, statusColor)
+	local box = make("Frame", {Size = UDim2.new(1, -10, 0, h), Position = UDim2.new(0, 5, 0, y), BackgroundColor3 = Color3.fromRGB(24, 18, 40)}, card)
+	corner(box, 6)
+	make("UIStroke", {Color = color, Thickness = rewards and 1.5 or 0.5, Transparency = rewards and 0 or 0.7}, box)
+	if not rewards then
+		text(box, {Size = UDim2.new(1, -10, 0, 18), Position = UDim2.new(0, 5, 0.5, -9), Font = Enum.Font.Gotham, TextColor3 = Color3.fromRGB(110, 100, 130), Text = "-"})
+		return
+	end
+	local first = rewards[1]
+	local item = first.item and Config.ITEM_BY_ID[first.item]
+	if item then
+		preview(box, item, UDim2.new(1, -10, 0, h - 64), UDim2.new(0, 5, 0, 5))
+		local open = make("TextButton", {Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = "", ZIndex = 3}, box)
+		open.MouseButton1Click:Connect(function()
+			pass.Visible = false
+			shop.Visible = true
+			currentTab = item.cat
+			renderShop()
+			showDetail(item)
+		end)
+		text(box, {Size = UDim2.new(1, -8, 0, 18), Position = UDim2.new(0, 4, 1, -56), Text = item.name})
+		text(box, {Size = UDim2.new(1, -8, 0, 13), Position = UDim2.new(0, 4, 1, -37), Font = Enum.Font.Gotham, TextColor3 = SOFT,
+			Text = (tabNames[item.cat] or item.cat) .. (#rewards > 1 and ("  +" .. (#rewards - 1) .. " more") or "")})
+	elseif first.cash then
+		text(box, {Size = UDim2.new(1, -10, 0, 40), Position = UDim2.new(0, 5, 0, h / 2 - 34), Font = Enum.Font.GothamBlack, TextColor3 = LIME, Text = "$" .. first.cash})
+	elseif first.booster then
+		local def = Config.BOOSTERS[first.booster]
+		text(box, {Size = UDim2.new(1, -10, 0, 30), Position = UDim2.new(0, 5, 0, h / 2 - 40), Text = "⚡"})
+		text(box, {Size = UDim2.new(1, -10, 0, 18), Position = UDim2.new(0, 5, 0, h / 2 - 8), Font = Enum.Font.GothamBlack, TextColor3 = Color3.fromRGB(80, 210, 255), Text = (first.count or 1) .. "x " .. def.name})
+		text(box, {Size = UDim2.new(1, -10, 0, 12), Position = UDim2.new(0, 5, 0, h / 2 + 12), Font = Enum.Font.Gotham, TextColor3 = SOFT, Text = "BOOSTER"})
+	end
+	text(box, {Size = UDim2.new(1, -10, 0, 16), Position = UDim2.new(0, 5, 1, -20), TextColor3 = statusColor, Text = status})
+end
 
 local function renderPass()
-	for _, c in ipairs(list:GetChildren()) do if c:IsA("Frame") then c:Destroy() end end
+	for _, c in ipairs(list:GetChildren()) do if c:IsA("Frame") and c ~= trackKey then c:Destroy() end end
 	local tier = player:GetAttribute("PassTier") or 0
 	local xp = player:GetAttribute("PassXP") or 0
 	local has = player:GetAttribute("HasPass") == true
-	tierText.Text = "Tier " .. tier .. " / " .. Config.PASS_TIERS .. (has and "   (PASS OWNED)" or "")
+	tierText.Text = "Tier " .. tier .. " / " .. Config.PASS_TIERS .. (has and "   (PREMIUM)" or "")
 	local into = tier >= Config.PASS_TIERS and 1 or (xp % Config.PASS_XP_PER_TIER) / Config.PASS_XP_PER_TIER
 	tierFill.Size = UDim2.new(into, 0, 1, 0)
 	buyPass.Visible = not has
+	buyHint.Visible = not has
+	renderBoosters()
+	local cardH = 308 -- the list is 318 tall (490 window - 172)
+	local half = math.floor((cardH - 34) / 2)
 	for t = 1, Config.PASS_TIERS do
-		local reward = Config.PASS_REWARDS[t]
 		local reached = t <= tier
-		local card = make("Frame", {Size = UDim2.new(0, 112, 1, -10), BackgroundColor3 = reached and Color3.fromRGB(55, 40, 85) or CARD, LayoutOrder = t}, list)
+		local card = make("Frame", {Size = UDim2.new(0, 124, 1, -10), BackgroundColor3 = reached and Color3.fromRGB(55, 40, 85) or CARD, LayoutOrder = t}, list)
 		corner(card, 8)
-		if reward.item then make("UIStroke", {Color = GOLD, Thickness = 1.5}, card) end
-		text(card, {Size = UDim2.new(1, -10, 0, 26), Position = UDim2.new(0, 5, 0, 6), Font = Enum.Font.GothamBlack, TextColor3 = GOLD, Text = "TIER " .. t})
-		if reward.item then
-			local item = Config.ITEM_BY_ID[reward.item]
-			preview(card, item, UDim2.new(1, -16, 0, 92), UDim2.new(0, 8, 0, 36))
-			local open = make("TextButton", {Size = UDim2.new(1, 0, 0, 190), BackgroundTransparency = 1, Text = ""}, card)
-			open.MouseButton1Click:Connect(function()
-				pass.Visible = false
-				shop.Visible = true
-				currentTab = item.cat
-				renderShop()
-				showDetail(item)
-			end)
-			text(card, {Size = UDim2.new(1, -10, 0, 34), Position = UDim2.new(0, 5, 0, 134), Text = item.name})
-			text(card, {Size = UDim2.new(1, -10, 0, 16), Position = UDim2.new(0, 5, 0, 170), Font = Enum.Font.Gotham, TextColor3 = Color3.fromRGB(190, 180, 210), Text = item.cat})
-		else
-			text(card, {Size = UDim2.new(1, -10, 0, 50), Position = UDim2.new(0, 5, 0, 60), Font = Enum.Font.GothamBlack, TextColor3 = Color3.fromRGB(90, 230, 120), Text = "$" .. reward.cash})
-		end
-		if t % 5 == 0 then
-			text(card, {Size = UDim2.new(1, -10, 0, 18), Position = UDim2.new(0, 5, 1, -64), Font = Enum.Font.GothamBold, TextColor3 = Color3.fromRGB(90, 230, 120), Text = "FREE +$" .. Config.PASS_FREE_CASH})
-		end
-		local status = reached and (has and "UNLOCKED" or "NEED PASS") or "LOCKED"
-		text(card, {Size = UDim2.new(1, -10, 0, 20), Position = UDim2.new(0, 5, 1, -32), TextColor3 = reached and has and Color3.fromRGB(90, 230, 120) or Color3.fromRGB(190, 180, 210), Text = status})
+		if t == 1 or t == Config.PASS_TIERS then make("UIStroke", {Color = GOLD, Thickness = 2}, card) end
+		text(card, {Size = UDim2.new(1, -10, 0, 22), Position = UDim2.new(0, 5, 0, 5), Font = Enum.Font.GothamBlack, TextColor3 = reached and GOLD or SOFT, Text = "TIER " .. t})
+		local free = Config.PASS_FREE[t]
+		rewardBox(card, free, 30, half, LIME, reached and "CLAIMED" or "LOCKED", reached and LIME or SOFT)
+		local premium = Config.PASS_PREMIUM[t]
+		local pStatus = reached and (has and "CLAIMED" or "NEED PREMIUM") or "LOCKED"
+		rewardBox(card, premium, 34 + half, half, GOLD, pStatus, reached and has and LIME or (reached and GOLD or SOFT))
 	end
 end
+-- the booster timers count down while the pass is open
+task.spawn(function()
+	while true do
+		task.wait(1)
+		if pass.Visible then renderBoosters() end
+	end
+end)
+
+-- BOOSTER TIMER (left side, under SHOP / PASS): only shows while one is running
+local boostHud = text(gui, {Size = UDim2.new(0, 260, 0, 20), Position = UDim2.new(0, 12, 0, 246), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = LIME, TextStrokeTransparency = 0.4, Text = "", Visible = false})
+task.spawn(function()
+	while true do
+		local parts = {}
+		for _, kind in ipairs(Config.BOOSTER_ORDER) do
+			local left = boostLeft(kind)
+			if left > 0 then table.insert(parts, string.format("%s %d:%02d", Config.BOOSTERS[kind].name, left // 60, left % 60)) end
+		end
+		boostHud.Text = "⚡ " .. table.concat(parts, "   ")
+		boostHud.Visible = #parts > 0 and gui:GetAttribute("InMenu") ~= true
+		task.wait(1)
+	end
+end)
 
 ------------------------------------------------------------------
 -- OPEN / CLOSE + UPDATES
@@ -433,6 +577,7 @@ player.AttributeChanged:Connect(function(name)
 	if name == "Cash" or name == "NextCashIn" then updateCash() end
 	if shop.Visible and (name == "Cash" or name == "Owned" or name:sub(1, 9) == "Equipped_") then renderShop() end
 	if pass.Visible and (name == "PassXP" or name == "HasPass") then renderPass() end
+	if pass.Visible and (name == "Boosters" or name:sub(1, 10) == "BoostEnds_") then renderBoosters() end
 	if detail.Visible and detailItem and (name == "Cash" or name == "Owned" or name:sub(1, 9) == "Equipped_") then showDetail(detailItem) end
 end)
 updateCash()

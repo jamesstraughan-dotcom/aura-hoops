@@ -492,6 +492,16 @@ LobbyAction.OnServerEvent:Connect(function(player, msg)
 			return
 		end
 		if party and party.ticket then cancelTicket(party) end
+		-- a player who joined before BallServer made the teams has none (and can't play): put them on the smaller team
+		if not player.Team then
+			local Teams = game:GetService("Teams")
+			local best, fewest
+			for _, name in ipairs({"Purple", "Gold"}) do
+				local t = Teams:FindFirstChild(name)
+				if t and (not fewest or #t:GetPlayers() < fewest) then best, fewest = t, #t:GetPlayers() end
+			end
+			if best then player.Team = best end
+		end
 		setInMenu(player, false)
 	elseif a == "menu" then
 		setInMenu(player, true)
