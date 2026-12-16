@@ -14,6 +14,12 @@ local ResetPerks = remotes:WaitForChild("ResetPerks")
 local XPGained = remotes:WaitForChild("XPGained")
 local BuyItem = remotes:WaitForChild("BuyItem")
 local EquipItem = remotes:WaitForChild("EquipItem")
+local TutorialDoneRemote = remotes:FindFirstChild("TutorialDone") or Instance.new("RemoteEvent")
+TutorialDoneRemote.Name = "TutorialDone"
+TutorialDoneRemote.Parent = remotes
+local UseBoosterRemote = remotes:FindFirstChild("UseBooster") or Instance.new("RemoteEvent")
+UseBoosterRemote.Name = "UseBooster"
+UseBoosterRemote.Parent = remotes
 
 local store
 local storeOk = pcall(function() store = DataStoreService:GetDataStore("AuraHoopsPlayers_v1") end)
@@ -31,7 +37,9 @@ local function defaultData()
 	local d = {Level = 1, XP = 0, Rebirths = 0, Perks = {}, Purchases = {},
 		Cash = 0, PlaySeconds = 0, Owned = {}, Equipped = {},
 		PassXP = 0, PassClaimed = 0, FreeClaimed = 0, Wins = 0, TotalPoints = 0, Ranked = {},
-		WinStreak = 0, BestStreak = 0, LastLoginDay = 0, LoginStreak = 0, Daily = {day = 0, list = {}, bonus = false}}
+		WinStreak = 0, BestStreak = 0, LastLoginDay = 0, LoginStreak = 0, Daily = {day = 0, list = {}, bonus = false},
+		TotalXP = 0, TutorialDone = false, TutorialSeen = false, Referred = {}, GroupClaimed = false,
+		Boosters = {}, BoostUntil = {}}
 	for _, p in ipairs(Config.PERKS) do d.Perks[p.id] = 0 end
 	return d
 end
@@ -65,10 +73,20 @@ local function publish(player)
 	player:SetAttribute("PassXP", d.PassXP)
 	player:SetAttribute("PassTier", math.min(Config.PASS_TIERS, d.PassXP // Config.PASS_XP_PER_TIER))
 	player:SetAttribute("HasPass", hasPass[player] == true)
+	player:SetAttribute("Boosters", HttpService:JSONEncode(d.Boosters or {}))
+	for kind in pairs(Config.BOOSTERS) do
+		-- when the booster runs out, in server time (so the screen can count down)
+		local left = ((d.BoostUntil or {})[kind] or 0) - os.time()
+		player:SetAttribute("BoostEnds_" .. kind, left > 0 and workspace:GetServerTimeNow() + left or 0)
+	end
 	player:SetAttribute("Wins", d.Wins)
 	player:SetAttribute("TotalPoints", d.TotalPoints)
 	player:SetAttribute("WinStreak", d.WinStreak or 0)
 	player:SetAttribute("LoginStreak", d.LoginStreak or 0)
+	player:SetAttribute("TotalXP", d.TotalXP or 0)
+	player:SetAttribute("TutorialDone", d.TutorialDone == true)
+	player:SetAttribute("TutorialSeen", d.TutorialSeen == true)
+	player:SetAttribute("GroupClaimed", d.GroupClaimed == true)
 	local ch = {}
 	for _, c in ipairs(d.Daily and d.Daily.list or {}) do
 		local def = Config.CHALLENGES_BY_ID and Config.CHALLENGES_BY_ID[c.id]
@@ -100,33 +118,78 @@ local function publish(player)
 	end
 end
 
--- BALLER PASS: hand out every reward the player has reached and not been given yet
+-- BOOSTERS: is a 2x XP / 2x cash booster running?
+local function boosted(d, kind)
+	return ((d.BoostUntil or {})[kind] or 0) > os.time()
+end
+-- cash earned from playing (2x while a Cash booster runs)
+local function earnCash(d, amount)
+	if boosted(d, "Cash2") then amount *= 2 end
+	d.Cash += amount
+	return amount
+end
+
+-- BALLER PASS: give one reward entry. skipCash = this cash was already paid out by the old pass
+local function grant(d, reward, skipCash)
+	if reward.item then
+		local item = Config.ITEM_BY_ID[reward.item]
+		if not item then return nil end
+		d.Owned[reward.item] = true
+		-- nothing on in that slot yet? put the new thing on straight away
+		if d.Equipped[item.cat] == nil then d.Equipped[item.cat] = reward.item end
+		return item.name
+	elseif reward.cash then
+		if skipCash then return nil end
+		d.Cash += reward.cash
+		return "+$" .. reward.cash
+	elseif reward.booster and Config.BOOSTERS[reward.booster] then
+		d.Boosters = d.Boosters or {}
+		d.Boosters[reward.booster] = (d.Boosters[reward.booster] or 0) + (reward.count or 1)
+		return (reward.count or 1) .. "x " .. Config.BOOSTERS[reward.booster].name .. " booster"
+	end
+	return nil
+end
+
+-- older saves used a different reward list: hand out what they're owed under the new one
+-- (items they already have stay; cash they already got isn't paid twice)
+local function migratePass(d)
+	if d.PassVersion == Config.PASS_VERSION then return end
+	d.OldFreeClaimed = d.FreeClaimed or 0 -- old free track: cash at every 5th tier up to here
+	d.OldPaidClaimed = d.PassClaimed or 0 -- old pass track: claimed up to this tier
+	d.FreeClaimed = 0
+	d.PassClaimed = 0
+	d.PassVersion = Config.PASS_VERSION
+end
+
+-- hand out every reward the player has reached and not been given yet
 local function claimPass(player)
 	local d = data[player]
 	if not d then return end
+	migratePass(d)
 	local tier = math.min(Config.PASS_TIERS, d.PassXP // Config.PASS_XP_PER_TIER)
 	local messages = {}
-	-- free track: cash every 5 tiers for everyone
-	while d.FreeClaimed + 5 <= tier do
-		d.FreeClaimed += 5
-		d.Cash += Config.PASS_FREE_CASH
-		table.insert(messages, "Tier " .. d.FreeClaimed .. ": +$" .. Config.PASS_FREE_CASH)
+	-- free track: everyone
+	while d.FreeClaimed < tier do
+		d.FreeClaimed += 1
+		for _, r in ipairs(Config.PASS_FREE[d.FreeClaimed] or {}) do
+			-- the old free track only paid cash on every 5th tier, so only those were already paid
+			local paidBefore = d.FreeClaimed % 5 == 0 and d.FreeClaimed <= (d.OldFreeClaimed or 0)
+			local got = grant(d, r, paidBefore)
+			if got then table.insert(messages, "Tier " .. d.FreeClaimed .. ": " .. got) end
+		end
 	end
-	-- pass track
+	-- premium track: pass owners
 	if hasPass[player] then
 		while d.PassClaimed < tier do
 			d.PassClaimed += 1
-			local reward = Config.PASS_REWARDS[d.PassClaimed]
-			if reward.item then
-				d.Owned[reward.item] = true
-				table.insert(messages, "Tier " .. d.PassClaimed .. ": " .. Config.ITEM_BY_ID[reward.item].name .. "!")
-			elseif reward.cash then
-				d.Cash += reward.cash
+			for _, r in ipairs(Config.PASS_PREMIUM[d.PassClaimed] or {}) do
+				local got = grant(d, r, d.PassClaimed <= (d.OldPaidClaimed or 0))
+				if got then table.insert(messages, "Tier " .. d.PassClaimed .. ": " .. got) end
 			end
 		end
 	end
 	if #messages > 0 then
-		XPGained:FireClient(player, 0, "BALLER PASS  " .. messages[#messages], true)
+		XPGained:FireClient(player, 0, "BALLER PASS  " .. messages[#messages] .. (#messages > 1 and ("  (+" .. (#messages - 1) .. " more)") or ""), true)
 	end
 end
 
@@ -134,7 +197,14 @@ local checkLevelRewards -- set further down
 local function addXP(player, amount, reason)
 	local d = data[player]
 	if not d or amount <= 0 then return end
-	d.PassXP = math.min(d.PassXP + amount, Config.PASS_TIERS * Config.PASS_XP_PER_TIER)
+	if boosted(d, "XP2") then
+		amount *= 2
+		reason = reason and (reason .. " (2x)") or reason
+	end
+	d.TotalXP = (d.TotalXP or 0) + amount
+	-- pass owners fill the pass 25% faster
+	local passAmount = math.floor(amount * (hasPass[player] and (1 + Config.PASS_OWNER_XP_BONUS) or 1) + 0.5)
+	d.PassXP = math.min(d.PassXP + passAmount, Config.PASS_TIERS * Config.PASS_XP_PER_TIER)
 	claimPass(player)
 	if d.Level >= Config.MAX_LEVEL then
 		publish(player)
@@ -164,31 +234,74 @@ local function addLevels(player, levels)
 	if checkLevelRewards then task.spawn(checkLevelRewards, player) end
 end
 
--- SAVING
-local function save(player)
+-- SAVING, with a SESSION LOCK: the saved data remembers which server is using it (_lock).
+-- Another server won't load it while it's locked, and a server that lost the lock can't overwrite it,
+-- so hopping between servers quickly can't lose progress or copy items.
+local LOCK_STALE = 1800      -- a lock older than this belongs to a server that crashed
+local LOCK_WAIT_TRIES = 12   -- wait up to ~30 s for the old server to finish saving (its shutdown save gets 25 s at most)
+local saving = 0             -- saves in progress (BindToClose waits for these)
+
+-- write the player's data. release = true when they're leaving. Returns true if it was written.
+local function writeData(player, release)
+	local d = data[player]
+	if not d or not loaded[player] or not storeOk then return false end
+	saving += 1
+	local written = false
+	local ok, err = pcall(function()
+		store:UpdateAsync("User_" .. player.UserId, function(old)
+			if type(old) == "table" and type(old._lock) == "table" and old._lock.job ~= game.JobId then
+				written = false
+				return nil -- another server owns this data now: don't overwrite it
+			end
+			local copy = table.clone(d)
+			copy._lock = (not release) and {job = game.JobId, t = os.time()} or nil
+			written = true
+			return copy, {player.UserId}
+		end)
+	end)
+	saving -= 1
+	if not ok then
+		warn("Aura Hoops: could not save " .. player.Name .. ": " .. tostring(err))
+		return false
+	end
+	if not written then warn("Aura Hoops: " .. player.Name .. "'s data is open on another server, not saved here") end
+	return written
+end
+
+local function save(player, release)
 	local d = data[player]
 	if not d or not loaded[player] or not storeOk then return end
 	-- all-time leaderboards
 	if winsBoard and d.Wins > 0 then pcall(function() winsBoard:SetAsync("User_" .. player.UserId, d.Wins) end) end
 	if pointsBoard and d.TotalPoints > 0 then pcall(function() pointsBoard:SetAsync("User_" .. player.UserId, d.TotalPoints) end) end
-	local ok, err = pcall(function()
-		store:UpdateAsync("User_" .. player.UserId, function()
-			return d, {player.UserId}
-		end)
-	end)
-	if not ok then warn("Aura Hoops: could not save " .. player.Name .. ": " .. tostring(err)) end
+	writeData(player, release)
 end
 
 local function load(player)
 	local d = defaultData()
 	local ok = false
 	if storeOk then
-		for attempt = 1, 3 do
-			local saved
-			ok = pcall(function() saved = store:GetAsync("User_" .. player.UserId) end)
-			if ok then
+		for attempt = 1, LOCK_WAIT_TRIES + 1 do
+			local saved, lockedElsewhere = nil, false
+			local force = attempt > LOCK_WAIT_TRIES -- waited long enough: take the lock over
+			ok = pcall(function()
+				store:UpdateAsync("User_" .. player.UserId, function(old)
+					if type(old) == "table" and type(old._lock) == "table" and old._lock.job ~= game.JobId
+						and os.time() - (old._lock.t or 0) < LOCK_STALE and not force then
+						lockedElsewhere = true
+						return nil
+					end
+					saved = old
+					local new = type(old) == "table" and old or {}
+					new._lock = {job = game.JobId, t = os.time()}
+					return new, {player.UserId}
+				end)
+			end)
+			if ok and not lockedElsewhere then
 				if type(saved) == "table" then
-					for k, v in pairs(saved) do d[k] = v end
+					for k, v in pairs(saved) do
+						if k ~= "_lock" then d[k] = v end
+					end
 					for _, p in ipairs(Config.PERKS) do d.Perks[p.id] = d.Perks[p.id] or 0 end
 					d.Purchases = d.Purchases or {}
 					local fresh = defaultData()
@@ -196,9 +309,23 @@ local function load(player)
 				end
 				break
 			end
-			task.wait(1)
+			if not player.Parent then return end
+			ok = false
+			if attempt <= LOCK_WAIT_TRIES then task.wait(2.5) end
 		end
 	end
+	if not player.Parent then
+		-- they left while we were loading: hand the lock straight back
+		if ok then
+			data[player], loaded[player] = d, true
+			writeData(player, true)
+			data[player], loaded[player] = nil, nil
+		end
+		return
+	end
+	d.Boosters = d.Boosters or {}
+	d.BoostUntil = d.BoostUntil or {}
+	migratePass(d)
 	data[player] = d
 	-- only save later if loading worked, so we never overwrite good data with an empty profile
 	loaded[player] = ok
@@ -227,15 +354,18 @@ end)
 for _, p in ipairs(Players:GetPlayers()) do task.spawn(load, p) end
 
 Players.PlayerRemoving:Connect(function(player)
-	save(player)
+	save(player, true)
 	data[player] = nil
 	loaded[player] = nil
 	hasPass[player] = nil
 end)
 
 game:BindToClose(function()
-	for _, p in ipairs(Players:GetPlayers()) do task.spawn(save, p) end
-	task.wait(2)
+	for _, p in ipairs(Players:GetPlayers()) do task.spawn(save, p, true) end
+	-- wait until every save has finished (Roblox gives us up to 30 seconds)
+	local t = 0
+	task.wait(0.5)
+	while saving > 0 and t < 25 do task.wait(0.25) t += 0.25 end
 end)
 
 task.spawn(function()
@@ -301,9 +431,7 @@ MarketplaceService.ProcessReceipt = function(receipt)
 	else
 		d.Owned[itemId] = true
 	end
-	local ok = storeOk and pcall(function()
-		store:UpdateAsync("User_" .. player.UserId, function() return d, {player.UserId} end)
-	end)
+	local ok = storeOk and writeData(player, false)
 	if not ok then
 		d.Purchases[receipt.PurchaseId] = nil
 		d.Level, d.XP = oldLevel, oldXP
@@ -336,8 +464,9 @@ BuyItem.OnServerEvent:Connect(function(player, itemId)
 	local d = data[player]
 	local item = type(itemId) == "string" and Config.ITEM_BY_ID[itemId]
 	if not d or not item or item.source ~= "Shop" or d.Owned[itemId] then return end
-	if d.Cash < Config.ITEM_CASH_PRICE then return end
-	d.Cash -= Config.ITEM_CASH_PRICE
+	local price = Config.priceOf(item)
+	if d.Cash < price then return end
+	d.Cash -= price
 	d.Owned[itemId] = true
 	d.Equipped[item.cat] = itemId
 	publish(player)
@@ -403,8 +532,8 @@ local function challengeProgress(player, id, amount)
 			changed = true
 			if c.progress >= def.goal then
 				c.done = true
-				d.Cash += Config.CHALLENGE_REWARD.cash
-				GameFx:FireClient(player, "challenge", {text = string.format(def.text, def.goal), cash = Config.CHALLENGE_REWARD.cash, xp = Config.CHALLENGE_REWARD.xp})
+				local got = earnCash(d, Config.CHALLENGE_REWARD.cash)
+				GameFx:FireClient(player, "challenge", {text = string.format(def.text, def.goal), cash = got, xp = Config.CHALLENGE_REWARD.xp})
 				addXP(player, Config.CHALLENGE_REWARD.xp, "Challenge done!")
 			end
 		end
@@ -414,8 +543,8 @@ local function challengeProgress(player, id, amount)
 		for _, c in ipairs(d.Daily.list) do if not c.done then all = false end end
 		if all then
 			d.Daily.bonus = true
-			d.Cash += Config.CHALLENGE_ALL_BONUS.cash
-			GameFx:FireClient(player, "challenge", {text = "ALL DAILY CHALLENGES DONE!", cash = Config.CHALLENGE_ALL_BONUS.cash, xp = Config.CHALLENGE_ALL_BONUS.xp})
+			local got = earnCash(d, Config.CHALLENGE_ALL_BONUS.cash)
+			GameFx:FireClient(player, "challenge", {text = "ALL DAILY CHALLENGES DONE!", cash = got, xp = Config.CHALLENGE_ALL_BONUS.xp})
 			addXP(player, Config.CHALLENGE_ALL_BONUS.xp, "Daily bonus!")
 		end
 	end
@@ -465,6 +594,29 @@ checkLevelRewards = function(player, quiet)
 	end
 end
 
+-- INVITES: you joined from a friend's invite and they're here = you both get cash (once per friend)
+local function inviteReward(player)
+	local ok, join = pcall(function() return player:GetJoinData() end)
+	local fromId = ok and join and tonumber(join.ReferredByPlayerId) or 0
+	if fromId == 0 or fromId == player.UserId then return end
+	local inviter = Players:GetPlayerByUserId(fromId)
+	-- your friend may have only just joined too: give their save a moment to load
+	local t = 0
+	while inviter and inviter.Parent and not loaded[inviter] and t < 30 do task.wait(0.5) t += 0.5 end
+	local d, di = data[player], inviter and data[inviter]
+	if not d or not di or not loaded[player] or not loaded[inviter] then return end
+	di.Referred = di.Referred or {}
+	local key = tostring(player.UserId)
+	if di.Referred[key] then return end
+	di.Referred[key] = true
+	di.Cash += Config.INVITE_REWARD
+	d.Cash += Config.INVITE_REWARD
+	publish(player)
+	publish(inviter)
+	XPGained:FireClient(inviter, 0, player.DisplayName .. " joined from your invite! +$" .. Config.INVITE_REWARD, false)
+	XPGained:FireClient(player, 0, "You joined " .. inviter.DisplayName .. "! +$" .. Config.INVITE_REWARD, false)
+end
+
 Players.PlayerAdded:Connect(function(player)
 	local t = 0
 	while not data[player] and t < 30 do task.wait(0.5) t += 0.5 end
@@ -472,6 +624,30 @@ Players.PlayerAdded:Connect(function(player)
 	dailyLogin(player)
 	checkLevelRewards(player, true)
 	publish(player)
+	inviteReward(player)
+end)
+
+-- GROUP REWARD (only when Config.GROUP_ID is set)
+local ClaimGroup = remotes:FindFirstChild("ClaimGroup") or Instance.new("RemoteEvent")
+ClaimGroup.Name = "ClaimGroup"
+ClaimGroup.Parent = remotes
+local groupChecking = {}
+ClaimGroup.OnServerEvent:Connect(function(player)
+	local d = data[player]
+	if not d or d.GroupClaimed or Config.GROUP_ID == 0 or groupChecking[player] then return end
+	groupChecking[player] = true -- the group check waits on Roblox, so ignore repeat presses until it answers
+	local ok, inGroup = pcall(function() return player:IsInGroupAsync(Config.GROUP_ID) end)
+	if not ok then ok, inGroup = pcall(function() return player:IsInGroup(Config.GROUP_ID) end) end
+	groupChecking[player] = nil
+	if data[player] ~= d or d.GroupClaimed then return end
+	if ok and inGroup then
+		d.GroupClaimed = true
+		d.Cash += Config.GROUP_REWARD
+		publish(player)
+		XPGained:FireClient(player, 0, "Thanks for joining the group! +$" .. Config.GROUP_REWARD, true)
+	else
+		XPGained:FireClient(player, 0, "Join the group first, then press the button again", false)
+	end
 end)
 for _, p in ipairs(Players:GetPlayers()) do
 	task.spawn(function()
@@ -492,21 +668,21 @@ addStat.Event:Connect(function(player, stat, amount, reason)
 		d.Wins += amount
 		d.WinStreak = (d.WinStreak or 0) + 1
 		d.BestStreak = math.max(d.BestStreak or 0, d.WinStreak)
-		d.Cash += Config.CASH.Win
+		local winCash = earnCash(d, Config.CASH.Win)
 		if d.WinStreak >= 2 then
 			local bonus = math.min(Config.STREAK_BONUS_MAX, Config.STREAK_BONUS_PER_WIN * (d.WinStreak - 1))
 			addXP(player, math.floor(Config.XP.Win * bonus), d.WinStreak .. " WIN STREAK!")
 		end
-		XPGained:FireClient(player, 0, "+$" .. Config.CASH.Win .. " for the win!", false)
+		XPGained:FireClient(player, 0, "+$" .. winCash .. " for the win!", false)
 		challengeProgress(player, "Wins", 1)
 		challengeProgress(player, "Games", 1)
 	elseif stat == "Losses" then
 		d.WinStreak = 0
-		d.Cash += Config.CASH.Loss
-		XPGained:FireClient(player, 0, "+$" .. Config.CASH.Loss .. " for playing", false)
+		local lossCash = earnCash(d, Config.CASH.Loss)
+		XPGained:FireClient(player, 0, "+$" .. lossCash .. " for playing", false)
 		challengeProgress(player, "Games", 1)
 	elseif stat == "Cash" then
-		d.Cash += amount
+		earnCash(d, amount)
 	elseif stat:sub(1, 3) == "Ch_" then
 		challengeProgress(player, stat:sub(4), amount)
 		return
@@ -526,13 +702,46 @@ task.spawn(function()
 				local before = d.PlaySeconds // Config.PLAYTIME_SECONDS
 				d.PlaySeconds += 10
 				if d.PlaySeconds // Config.PLAYTIME_SECONDS > before then
-					d.Cash += Config.PLAYTIME_CASH
-					XPGained:FireClient(player, 0, "+$" .. Config.PLAYTIME_CASH .. " for playing!", false)
+					local got = earnCash(d, Config.PLAYTIME_CASH)
+					XPGained:FireClient(player, 0, "+$" .. got .. " for playing!", false)
 				end
 				publish(player)
 			end
 		end
 	end
+end)
+
+-- BOOSTERS: use one you own (adds 30 minutes; using another while one runs adds more time)
+UseBoosterRemote.OnServerEvent:Connect(function(player, kind)
+	local d = data[player]
+	local def = type(kind) == "string" and Config.BOOSTERS[kind]
+	if not d or not def then return end
+	d.Boosters = d.Boosters or {}
+	d.BoostUntil = d.BoostUntil or {}
+	if (d.Boosters[kind] or 0) <= 0 then return end
+	d.Boosters[kind] -= 1
+	d.BoostUntil[kind] = math.max(os.time(), d.BoostUntil[kind] or 0) + def.seconds
+	publish(player)
+	XPGained:FireClient(player, 0, def.name .. " BOOSTER ON! (" .. def.seconds // 60 .. " min)", true)
+end)
+
+-- TUTORIAL: finishing the how-to-play training pays out once
+TutorialDoneRemote.OnServerEvent:Connect(function(player, kind)
+	local d = data[player]
+	if not d then return end
+	if kind == "seen" then
+		d.TutorialSeen = true -- skipped: don't pop it up again
+		publish(player)
+		return
+	end
+	if d.TutorialDone then return end
+	-- the last training step is a dunk, so no dunk this session = training not finished
+	if not player:GetAttribute("HasDunked") then return end
+	d.TutorialSeen = true
+	d.TutorialDone = true
+	d.Cash += Config.CASH.Tutorial
+	addXP(player, Config.XP.Tutorial, "Training complete!")
+	publish(player)
 end)
 
 -- for testing in Studio only

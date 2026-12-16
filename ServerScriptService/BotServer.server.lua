@@ -1,6 +1,8 @@
 -- Aura Hoops: computer players that fill empty spots in unranked matches.
 -- ServerStorage.BotControl:Invoke("spawn", teamName, count) / Invoke("clear")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage:WaitForChild("HoopsConfig"))
 local CollectionService = game:GetService("CollectionService")
 local ServerStorage = game:GetService("ServerStorage")
 local actions = ServerStorage:WaitForChild("HoopsActions")
@@ -44,9 +46,10 @@ local function nameTag(model, name, color)
 	if not head then return end
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "NameTag"
-	bb.Size = UDim2.new(0, 120, 0, 26)
-	bb.StudsOffset = Vector3.new(0, 2.4, 0)
-	bb.MaxDistance = 90
+	-- sized in studs (not pixels) so far-away tags shrink instead of piling on top of each other
+	bb.Size = UDim2.new(4.5, 0, 0.8, 0)
+	bb.StudsOffset = Vector3.new(0, 2.2, 0)
+	bb.MaxDistance = 60
 	bb.AlwaysOnTop = false
 	local t = Instance.new("TextLabel")
 	t.Size = UDim2.new(1, 0, 1, 0)
@@ -58,6 +61,29 @@ local function nameTag(model, name, color)
 	t.Text = name .. " (BOT)"
 	t.Parent = bb
 	bb.Parent = head
+end
+
+-- difficulty for this match (MatchServer picks it from the players' levels)
+local difficulty = Config.BOT_LEVELS.Pro
+
+local function dress(model, teamName)
+	-- team kit plus a random headband and shoes from the shop, so bots don't look like default avatars
+	local dressBot = ServerStorage:FindFirstChild("DressBot")
+	if not dressBot then return end
+	local function pick(cat)
+		local list = {}
+		for _, item in ipairs(Config.ITEMS) do
+			if item.cat == cat and item.source == "Shop" then table.insert(list, item.id) end
+		end
+		return #list > 0 and list[math.random(1, #list)] or nil
+	end
+	pcall(function()
+		dressBot:Invoke(model, {
+			Kit = {a = TEAMS[teamName].color, b = TEAMS[teamName].shorts, c = Color3.new(1, 1, 1)},
+			Headband = math.random() < 0.6 and pick("Headband") or nil,
+			Shoes = pick("Shoes"),
+		})
+	end)
 end
 
 local function spawnBot(teamName, index)
@@ -83,16 +109,20 @@ local function spawnBot(teamName, index)
 	local hum = model:FindFirstChildOfClass("Humanoid")
 	if hum then
 		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-		hum.WalkSpeed = 15 + math.random() * 3
+		hum.WalkSpeed = difficulty.speed + math.random() * 1.5
 	end
+	model:SetAttribute("BotTackle", difficulty.tackleSuccess)
+	model:SetAttribute("BotDunk", difficulty.dunkMake)
+	model:SetAttribute("Level", math.random(1, 30)) -- the number on the back of the jersey
 	nameTag(model, name, info.color:Lerp(Color3.new(1, 1, 1), 0.3))
 	local side = (info.defend.Z > 0) and 1 or -1
 	model:PivotTo(CFrame.new((index - 2) * 6, 4, side * 14))
 	model.Parent = folder
 	pcall(function() model.HumanoidRootPart:SetNetworkOwner(nil) end)
 	CollectionService:AddTag(model, "HoopsActor")
+	task.defer(dress, model, teamName)
 	table.insert(bots, {model = model, team = teamName, index = index, shooting = false,
-		skill = 0.05 + math.random() * 0.05, nextMove = 0})
+		skill = difficulty.shotSpread * (0.8 + math.random() * 0.4), nextMove = 0})
 end
 
 local function clear()
@@ -104,8 +134,9 @@ end
 local control = ServerStorage:FindFirstChild("BotControl") or Instance.new("BindableFunction")
 control.Name = "BotControl"
 control.Parent = ServerStorage
-control.OnInvoke = function(action, teamName, n)
+control.OnInvoke = function(action, teamName, n, level)
 	if action == "spawn" and TEAMS[teamName] then
+		difficulty = Config.BOT_LEVELS[level or "Pro"] or Config.BOT_LEVELS.Pro
 		for i = 1, (n or 0) do spawnBot(teamName, i) end
 		return #bots
 	elseif action == "clear" then
@@ -171,6 +202,10 @@ task.spawn(function()
 								or (d < 24 and not pressured and math.random() < 0.08) or (d < 30 and math.random() < 0.015)
 							if pressured and math.random() < 0.06 then
 								actions:Invoke("crossover", m, math.random() < 0.5 and -1 or 1)
+							elseif pressured and d > 12 and math.random() < 0.03 then
+								actions:Invoke("spin", m) -- spin past the defender
+							elseif pressured and wantShot and d > 12 and math.random() < 0.5 and actions:Invoke("stepback", m) then
+								-- step back first, shoot on a later tick with the space it made
 							elseif wantShot then
 								b.shooting = true
 								hum:MoveTo(pos)
@@ -178,7 +213,8 @@ task.spawn(function()
 								if r == "dunk" then
 									task.delay(0.5, function() b.shooting = false end)
 								else
-									local hold = math.max(0.3, 0.9 + gauss() * b.skill)
+									-- aim for the middle of the green, with a miss spread that depends on difficulty
+									local hold = math.max(0.3, Config.METER_TIME * Config.GREEN_CENTER + gauss() * b.skill)
 									task.delay(hold, function()
 										actions:Invoke("releaseShot", m)
 										b.shooting = false
@@ -224,8 +260,12 @@ task.spawn(function()
 							local toHoop = flat(info.defend - mPos)
 							local guardPos = mPos + (toHoop.Magnitude > 0.1 and toHoop.Unit or Vector3.zero) * (mark == holderModel and 2.5 or 4)
 							hum:MoveTo(guardPos)
-							if mark == holderModel and flatDist(pos, mPos) < 6 and math.random() < 0.04 then
-								actions:Invoke("tackle", m)
+							if mark == holderModel and flatDist(pos, mPos) < 6 then
+								if ball:GetAttribute("Charging") and math.random() < difficulty.blockRate * 6 then
+									actions:Invoke("block", m) -- jump at a shooter
+								elseif math.random() < difficulty.tackleRate then
+									actions:Invoke("tackle", m)
+								end
 							end
 						elseif not holderModel then
 							-- loose ball: the two closest go for it, the rest get back

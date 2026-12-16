@@ -61,6 +61,48 @@ local function onCourt(player)
 	return player.Team ~= nil and not player:GetAttribute("InMenu")
 end
 
+-- AFK CHECK: how far each player moved during this game. Standing still all game = no rewards.
+local AFK_MIN_STUDS = 60
+local moved = {}
+local lastPos = {}
+local function trackMovement()
+	for _, player in ipairs(Players:GetPlayers()) do
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if root and onCourt(player) then
+			local last = lastPos[player]
+			if last then moved[player] = (moved[player] or 0) + math.min(25, ((root.Position - last) * Vector3.new(1, 0, 1)).Magnitude) end
+			lastPos[player] = root.Position
+		else
+			lastPos[player] = nil
+		end
+	end
+end
+local function wasActive(player) return (moved[player] or 0) >= AFK_MIN_STUDS end
+Players.PlayerRemoving:Connect(function(p) moved[p] = nil lastPos[p] = nil end)
+
+-- PRACTICE: Free Play with nobody on the other team. The screens show "PRACTICE" and no rewards are given.
+local function teamsOnCourt()
+	local count = {Purple = 0, Gold = 0}
+	for _, player in ipairs(Players:GetPlayers()) do
+		if onCourt(player) and count[player.Team.Name] then count[player.Team.Name] += 1 end
+	end
+	return count
+end
+local function updatePractice()
+	if ReplicatedStorage:GetAttribute("MatchMode") ~= "Free Play" then
+		ReplicatedStorage:SetAttribute("Practice", nil)
+		return
+	end
+	local c = teamsOnCourt()
+	ReplicatedStorage:SetAttribute("Practice", (c.Purple == 0 or c.Gold == 0) or nil)
+end
+task.spawn(function()
+	while true do
+		updatePractice()
+		task.wait(1)
+	end
+end)
+
 ------------------------------------------------------------------
 -- one game on the clock. `stopFlag` lets a queued match interrupt free play.
 ------------------------------------------------------------------
@@ -70,8 +112,11 @@ local function playClock(seconds, allowOvertime)
 	actions:Invoke("kickoff") -- tip-off: one team starts with the ball in the centre
 	ReplicatedStorage:SetAttribute("MatchState", "Playing")
 	local timeLeft = seconds
+	table.clear(moved)
+	table.clear(lastPos)
 	while timeLeft > 0 do
 		if interrupt then return false end
+		trackMovement()
 		ReplicatedStorage:SetAttribute("MatchTime", timeLeft)
 		setJumbotronLine(string.format("%d:%02d", timeLeft // 60, timeLeft % 60))
 		task.wait(1)
@@ -111,12 +156,17 @@ local function placeTeams()
 	end
 end
 
+local startTotals = {}
 local function runQueuedMatch(info, isLocal)
 	local mode, playlist = info.mode, info.playlist
 	local size = Config.PLAYLIST_SIZE[playlist] or 3
 	ReplicatedStorage:SetAttribute("MatchMode", mode .. " " .. playlist)
 	ReplicatedStorage:SetAttribute("MatchState", "Starting")
 	setJumbotronLine(string.upper(mode) .. " " .. playlist)
+	for _, p in ipairs(Players:GetPlayers()) do
+		p:SetAttribute("PlayAgain", nil)
+		p:SetAttribute("ResultsDone", nil)
+	end
 
 	-- wait for everyone to arrive (up to 25 seconds on a real match server)
 	local expected = {}
@@ -147,18 +197,34 @@ local function runQueuedMatch(info, isLocal)
 			player:SetAttribute("InMenu", true)
 		end
 	end
-	-- unranked: bots fill any empty spot
+	-- unranked: bots fill any empty spot. Their difficulty depends on the players' levels,
+	-- so brand-new players get Rookie bots they can actually beat.
+	ReplicatedStorage:SetAttribute("Practice", nil)
 	if botControl then
 		botControl:Invoke("clear")
 		if mode == "Unranked" then
+			local sum, n = 0, 0
+			for _, player in ipairs(Players:GetPlayers()) do
+				if expected[player.UserId] then
+					sum += player:GetAttribute("Level") or 1
+					n += 1
+				end
+			end
+			local botLevel = Config.botLevelFor(n > 0 and sum / n or 1)
+			ReplicatedStorage:SetAttribute("BotLevel", botLevel)
 			for _, teamName in ipairs({"Purple", "Gold"}) do
 				local missing = size - present[teamName]
-				if missing > 0 then botControl:Invoke("spawn", teamName, missing) end
+				if missing > 0 then botControl:Invoke("spawn", teamName, missing, botLevel) end
 			end
 		end
 	end
 	placeTeams()
 
+	-- note everyone's XP and cash now, so the results can show what this game earned
+	startTotals = {}
+	for _, player in ipairs(Players:GetPlayers()) do
+		startTotals[player] = {xp = player:GetAttribute("TotalXP") or 0, cash = player:GetAttribute("Cash") or 0}
+	end
 	-- 3, 2, 1
 	for i = 3, 1, -1 do
 		ReplicatedStorage:SetAttribute("MatchState", "Countdown " .. i)
@@ -184,31 +250,62 @@ local function runQueuedMatch(info, isLocal)
 		avg[teamName] = n > 0 and sum / n or Config.START_MMR
 	end
 
+	-- rewards: XP and cash the player had before this point were noted when the game started
+	local changes = {}
+	local afk = {}
 	for _, player in ipairs(Players:GetPlayers()) do
 		local teamName = expected[player.UserId]
 		if teamName then
 			local won = winner == teamName
-			local change = nil
-			if won then
+			if not wasActive(player) then
+				afk[player] = true -- stood still all game: no XP or cash
+			elseif won then
 				award:Fire(player, Config.XP.Win, "You won!")
 				addStat(player, "Wins", 1)
 			else
 				award:Fire(player, Config.XP.Loss, winner and "Game played" or "Tie game")
 				addStat(player, "Losses", 1)
 			end
-			if mode == "Ranked" and winner and rankedResult then
+			-- going AFK can't dodge a ranked loss, but an AFK player never gains rank
+			if mode == "Ranked" and winner and rankedResult and not (afk[player] and won) then
 				local other = teamName == "Purple" and "Gold" or "Purple"
-				change = rankedResult:Invoke(player, playlist, won, avg[other])
+				changes[player] = rankedResult:Invoke(player, playlist, won, avg[other])
 			end
+		end
+	end
+	task.wait(1) -- let the rewards land before we add them up
+	for _, player in ipairs(Players:GetPlayers()) do
+		local teamName = expected[player.UserId]
+		if teamName then
+			-- someone who arrived after the start has no starting totals: count from what they have now
+			local before = startTotals[player] or {xp = player:GetAttribute("TotalXP") or 0, cash = player:GetAttribute("Cash") or 0}
 			MatchResult:FireClient(player, {
-				mode = mode, playlist = playlist, won = won, tie = winner == nil,
+				mode = mode, playlist = playlist, won = winner == teamName, tie = winner == nil,
 				purple = purple, gold = gold, team = teamName,
-				change = change, mmr = player:GetAttribute("MMR_" .. playlist),
+				change = changes[player], mmr = player:GetAttribute("MMR_" .. playlist),
 				played = player:GetAttribute("Played_" .. playlist),
+				xp = math.max(0, (player:GetAttribute("TotalXP") or 0) - (before.xp or 0)),
+				cash = math.max(0, (player:GetAttribute("Cash") or 0) - (before.cash or 0)),
+				afk = afk[player] or nil,
+				canRequeue = true,
 			})
 		end
 	end
-	task.wait(12)
+	-- MVP screen, then the results with PLAY AGAIN. Stay up to 35 s so there's time to read them,
+	-- but move on as soon as everyone has pressed PLAY AGAIN or MENU.
+	task.wait(8)
+	local waited = 8
+	while waited < 35 do
+		local allDone = true
+		for id in pairs(expected) do
+			local p = Players:GetPlayerByUserId(id)
+			if p and not (p:GetAttribute("PlayAgain") or p:GetAttribute("ResultsDone")) then allDone = false end
+		end
+		if allDone then break end
+		task.wait(0.5)
+		waited += 0.5
+	end
+	task.wait(1)
 	if botControl then botControl:Invoke("clear") end
 	actions:Invoke("resetScores")
 
@@ -219,11 +316,22 @@ local function runQueuedMatch(info, isLocal)
 		end
 		ReplicatedStorage:SetAttribute("MatchMode", "Free Play")
 	else
-		local everyone = Players:GetPlayers()
-		local ok = pcall(function() TeleportService:TeleportAsync(game.PlaceId, everyone) end)
-		if not ok then
-			for _, p in ipairs(everyone) do p:Kick("Match over! Rejoin Aura Hoops to play again.") end
+		-- back to a hub server. Players who pressed PLAY AGAIN start searching the same mode as soon as they land.
+		local again, rest = {}, {}
+		for _, p in ipairs(Players:GetPlayers()) do
+			table.insert(p:GetAttribute("PlayAgain") and again or rest, p)
 		end
+		local function send(list, data)
+			if #list == 0 then return end
+			local options = Instance.new("TeleportOptions")
+			if data then options:SetTeleportData(data) end
+			local ok = pcall(function() TeleportService:TeleportAsync(game.PlaceId, list, options) end)
+			if not ok then
+				for _, p in ipairs(list) do p:Kick("Match over! Rejoin Aura Hoops to play again.") end
+			end
+		end
+		send(again, {requeue = {mode = mode, playlist = playlist}})
+		send(rest, nil)
 	end
 end
 
@@ -273,8 +381,11 @@ while true do
 			local winner, purple, gold = winnerName()
 			ReplicatedStorage:SetAttribute("MatchState", "Intermission")
 			setJumbotronLine(winner and (winner:upper() .. " WINS!") or "TIE GAME!")
+			-- rewards only for a real game (players on both teams) and only if you actually played
+			local c = teamsOnCourt()
+			local realGame = c.Purple > 0 and c.Gold > 0
 			for _, player in ipairs(Players:GetPlayers()) do
-				if onCourt(player) then
+				if onCourt(player) and realGame and wasActive(player) then
 					if winner == nil then
 						award:Fire(player, Config.XP.Loss, "Tie game")
 						addStat(player, "Losses", 1)
@@ -287,7 +398,7 @@ while true do
 					end
 				end
 			end
-			MatchEnded:FireAllClients(winner, purple, gold)
+			if realGame then MatchEnded:FireAllClients(winner, purple, gold) end
 			local t = 0
 			while t < Config.INTERMISSION and not pendingLocal do task.wait(0.5) t += 0.5 end
 		end
