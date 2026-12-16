@@ -197,7 +197,11 @@ corner(openButton)
 local pointsBadge = make("TextLabel", {Size = UDim2.new(0, 26, 0, 26), Position = UDim2.new(1, -10, 0, -10), BackgroundColor3 = GOLD, Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = DARK, Text = "0", Visible = false}, openButton)
 corner(pointsBadge, 13)
 
-local menu = make("Frame", {Name = "PerksWindow", Size = UDim2.new(0, 460, 0, 520), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), BackgroundColor3 = DARK, Visible = false}, gui)
+-- the perks window gets its own layer above the SHOP/PASS buttons and the main menu,
+-- so it can be opened from the menu (PERKS button) and nothing draws over it
+local perksGui = make("ScreenGui", {Name = "PerksHUD", ResetOnSpawn = false, DisplayOrder = 26}, player:WaitForChild("PlayerGui"))
+local openPerksEvent = make("BindableEvent", {Name = "Open"}, perksGui)
+local menu = make("Frame", {Name = "PerksWindow", Size = UDim2.new(0, 460, 0, 520), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), BackgroundColor3 = DARK, Visible = false}, perksGui)
 Config.fitToScreen(menu, 460, 520)
 corner(menu, 12)
 make("UIStroke", {Color = PURPLE, Thickness = 2}, menu)
@@ -290,7 +294,18 @@ local function updateMenu()
 	end
 end
 
-local function toggleMenu() menu.Visible = not menu.Visible end
+local function toggleMenu()
+	menu.Visible = not menu.Visible
+	if menu.Visible then
+		-- one window at a time: close the shop and pass
+		local shop = player.PlayerGui:FindFirstChild("ShopHUD")
+		for _, name in ipairs({"ShopWindow", "PassWindow"}) do
+			local w = shop and shop:FindFirstChild(name, true)
+			if w then w.Visible = false end
+		end
+	end
+end
+openPerksEvent.Event:Connect(function() if not menu.Visible then toggleMenu() end end)
 openButton.MouseButton1Click:Connect(toggleMenu)
 close.MouseButton1Click:Connect(function() menu.Visible = false end)
 UserInputService.InputBegan:Connect(function(input, gp)

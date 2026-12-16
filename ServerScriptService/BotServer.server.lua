@@ -46,9 +46,10 @@ local function nameTag(model, name, color)
 	if not head then return end
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "NameTag"
-	bb.Size = UDim2.new(0, 120, 0, 26)
-	bb.StudsOffset = Vector3.new(0, 2.4, 0)
-	bb.MaxDistance = 90
+	-- sized in studs (not pixels) so far-away tags shrink instead of piling on top of each other
+	bb.Size = UDim2.new(4.5, 0, 0.8, 0)
+	bb.StudsOffset = Vector3.new(0, 2.2, 0)
+	bb.MaxDistance = 60
 	bb.AlwaysOnTop = false
 	local t = Instance.new("TextLabel")
 	t.Size = UDim2.new(1, 0, 1, 0)

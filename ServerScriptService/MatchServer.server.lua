@@ -163,6 +163,10 @@ local function runQueuedMatch(info, isLocal)
 	ReplicatedStorage:SetAttribute("MatchMode", mode .. " " .. playlist)
 	ReplicatedStorage:SetAttribute("MatchState", "Starting")
 	setJumbotronLine(string.upper(mode) .. " " .. playlist)
+	for _, p in ipairs(Players:GetPlayers()) do
+		p:SetAttribute("PlayAgain", nil)
+		p:SetAttribute("ResultsDone", nil)
+	end
 
 	-- wait for everyone to arrive (up to 25 seconds on a real match server)
 	local expected = {}
@@ -287,7 +291,21 @@ local function runQueuedMatch(info, isLocal)
 			})
 		end
 	end
-	task.wait(16) -- MVP screen, then results with PLAY AGAIN
+	-- MVP screen, then the results with PLAY AGAIN. Stay up to 35 s so there's time to read them,
+	-- but move on as soon as everyone has pressed PLAY AGAIN or MENU.
+	task.wait(8)
+	local waited = 8
+	while waited < 35 do
+		local allDone = true
+		for id in pairs(expected) do
+			local p = Players:GetPlayerByUserId(id)
+			if p and not (p:GetAttribute("PlayAgain") or p:GetAttribute("ResultsDone")) then allDone = false end
+		end
+		if allDone then break end
+		task.wait(0.5)
+		waited += 0.5
+	end
+	task.wait(1)
 	if botControl then botControl:Invoke("clear") end
 	actions:Invoke("resetScores")
 

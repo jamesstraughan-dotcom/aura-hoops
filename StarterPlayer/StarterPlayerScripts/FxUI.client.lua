@@ -900,7 +900,7 @@ player:GetAttributeChangedSignal("InMenu"):Connect(place)
 place()
 local WINDOWS = {
 	{"MenuHUD", "MenuPanel"}, {"MenuHUD", "Results"}, {"ShopHUD", "ShopWindow"}, {"ShopHUD", "PassWindow"},
-	{"ProgressionHUD", "PerksWindow"}, {"TutorialHUD", "Card"}, {"FxHUD", "DailyPopup"},
+	{"PerksHUD", "PerksWindow"}, {"TutorialHUD", "Card"}, {"TutorialHUD", "Banner"}, {"FxHUD", "DailyPopup"},
 }
 -- really on screen: the window AND every frame above it are visible
 local function shown(f)
@@ -909,6 +909,15 @@ local function shown(f)
 		f = f.Parent
 	end
 	return true
+end
+-- does the challenges box sit on top of the left-hand menu buttons?
+local function overlapsMenu()
+	local pg = player:FindFirstChild("PlayerGui")
+	local side = pg and pg:FindFirstChild("MenuSide", true)
+	if not side or not shown(side) then return false end
+	local a0, a1 = tracker.AbsolutePosition, tracker.AbsolutePosition + tracker.AbsoluteSize
+	local b0, b1 = side.AbsolutePosition, side.AbsolutePosition + side.AbsoluteSize
+	return a0.X < b1.X and b0.X < a1.X and a0.Y < b1.Y and b0.Y < a1.Y
 end
 local function windowOpen()
 	local pg = player:FindFirstChild("PlayerGui")
@@ -924,8 +933,8 @@ task.spawn(function()
 	while true do
 		task.wait(0.2)
 		local hasList = (player:GetAttribute("Challenges") or "[]") ~= "[]"
-		local phonePlaying = Config.isTouch() and player:GetAttribute("InMenu") ~= true
-		local hide = windowOpen() or phonePlaying or mvpGui.Visible
+		-- phones have no room for it (menu buttons, touch controls), and on computers it never sits on the menu buttons
+		local hide = windowOpen() or Config.isTouch() or mvpGui.Visible or overlapsMenu()
 		tracker.Visible = hasList and not hide
 		streak.Visible = not hide
 		-- small screens: shrink the tracker too

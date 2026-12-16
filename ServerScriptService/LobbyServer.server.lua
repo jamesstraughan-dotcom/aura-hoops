@@ -479,6 +479,11 @@ LobbyAction.OnServerEvent:Connect(function(player, msg)
 		end
 		return
 	end
+	if a == "resultsDone" then
+		-- closed the results with MENU: the match server can send everyone back sooner
+		player:SetAttribute("ResultsDone", true)
+		return
+	end
 	if IS_MATCH_SERVER then return end
 	local party = partyOf[player]
 	if a == "freeplay" then

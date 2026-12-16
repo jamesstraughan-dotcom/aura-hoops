@@ -67,7 +67,7 @@ local cardText = make("TextLabel", {Size = UDim2.new(1, -40, 0, 150), Position =
 local yesB = button(card, {Size = UDim2.new(0.5, -30, 0, 52), Position = UDim2.new(0, 20, 1, -70), BackgroundColor3 = GREEN, Text = ""})
 local noB = button(card, {Size = UDim2.new(0.5, -30, 0, 52), Position = UDim2.new(0.5, 10, 1, -70), BackgroundColor3 = Color3.fromRGB(70, 60, 95), Text = ""})
 
-local banner = make("Frame", {Name = "Banner", Size = UDim2.new(0, 620, 0, 86), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 100), BackgroundColor3 = PANEL, BackgroundTransparency = 0.1, Visible = false}, gui)
+local banner = make("Frame", {Name = "Banner", Size = UDim2.new(0, 620, 0, 86), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 122), BackgroundColor3 = PANEL, BackgroundTransparency = 0.1, Visible = false}, gui)
 Config.fitToScreen(banner, 620, 86)
 corner(banner, 12)
 make("UIStroke", {Color = PURPLE, Thickness = 2}, banner)
@@ -106,10 +106,11 @@ local function finish(completed)
 	clearStep()
 	banner.Visible = false
 	if not completed then return end
-	if TutorialDone and not player:GetAttribute("TutorialDone") then TutorialDone:FireServer() end
+	local firstTime = not player:GetAttribute("TutorialDone")
+	if TutorialDone and firstTime then TutorialDone:FireServer() end
 	local c = controls()
 	showCard("YOU'RE READY!",
-		"Nice work! +$" .. Config.CASH.Tutorial .. " and +" .. Config.XP.Tutorial .. " XP the first time.\n\n"
+		(firstTime and ("Nice work! +$" .. Config.CASH.Tutorial .. " and +" .. Config.XP.Tutorial .. " XP!") or "Nice work!") .. "\n\n"
 			.. "On defence: " .. c.steal .. " steals near the ball carrier (red ring), " .. c.block .. " blocks a shot. "
 			.. c.pass .. " passes to the teammate with the blue ring, " .. c.cross .. " is a crossover that can break ankles.\n\nNow play a real game!",
 		"PLAY VS BOTS", function()
@@ -200,7 +201,9 @@ steps = {
 local function start()
 	if running then return end
 	showCard("WELCOME TO AURA HOOPS!",
-		"Quick 1-minute training: move, shoot a GREEN, and DUNK.\n\nFinish it for $" .. Config.CASH.Tutorial .. " and " .. Config.XP.Tutorial .. " XP!",
+		"Quick 1-minute training: move, shoot a GREEN, and DUNK.\n\n" .. (player:GetAttribute("TutorialDone")
+			and "You've already earned the training reward, so this one is just for practice."
+			or ("Finish it for $" .. Config.CASH.Tutorial .. " and " .. Config.XP.Tutorial .. " XP!")),
 		"LET'S GO", function()
 			running = true
 			LobbyAction:FireServer({action = "freeplay"})

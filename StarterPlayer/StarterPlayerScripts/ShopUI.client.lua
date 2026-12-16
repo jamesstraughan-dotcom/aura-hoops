@@ -547,12 +547,8 @@ end)
 -- OPEN / CLOSE + UPDATES
 ------------------------------------------------------------------
 local function closeOthers(keep)
-	local hud = player.PlayerGui:FindFirstChild("ProgressionHUD")
-	if hud then
-		for _, f in ipairs(hud:GetChildren()) do
-			if f:IsA("Frame") and f.Size.X.Offset == 460 then f.Visible = false end -- the perks menu
-		end
-	end
+	local perks = player.PlayerGui:FindFirstChild("PerksWindow", true)
+	if perks then perks.Visible = false end
 	if keep ~= shop then shop.Visible = false end
 	if keep ~= pass then pass.Visible = false end
 end

@@ -222,9 +222,10 @@ function builders.Title(character, item, folder)
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "AuraTitle"
 	bb.Adornee = head
-	bb.Size = UDim2.new(0, 200, 0, 26)
+	-- sized in studs so it shrinks with distance, and sits above a bot's name tag
+	bb.Size = UDim2.new(6, 0, 0.8, 0)
 	bb.StudsOffset = Vector3.new(0, 3.1, 0)
-	bb.MaxDistance = 90
+	bb.MaxDistance = 60
 	bb.LightInfluence = 0
 	bb.Parent = folder
 	local t = Instance.new("TextLabel")

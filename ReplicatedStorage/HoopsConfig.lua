@@ -495,10 +495,12 @@ end
 ------------------------------------------------------------------
 -- BOT DIFFICULTY (picked from the average level of the real players in the match)
 ------------------------------------------------------------------
+-- shotSpread = how far (in seconds) a bot's release wanders from perfect. Playtest 3: 0.07 made
+-- PRO bots hit greens on 2 of every 3 makes, so it's wider now (about 1 in 4 greens up close for PRO).
 Config.BOT_LEVELS = {
-	Rookie  = {shotSpread = 0.11,  tackleRate = 0.012, tackleSuccess = 0.3, dunkMake = 0.75, blockRate = 0.01,  speed = 14},
-	Pro     = {shotSpread = 0.07,  tackleRate = 0.025, tackleSuccess = 0.4, dunkMake = 0.9,  blockRate = 0.025, speed = 15.5},
-	AllStar = {shotSpread = 0.045, tackleRate = 0.04,  tackleSuccess = 0.5, dunkMake = 0.97, blockRate = 0.04,  speed = 17},
+	Rookie  = {shotSpread = 0.24,  tackleRate = 0.012, tackleSuccess = 0.3, dunkMake = 0.75, blockRate = 0.01,  speed = 14},
+	Pro     = {shotSpread = 0.16,  tackleRate = 0.025, tackleSuccess = 0.4, dunkMake = 0.9,  blockRate = 0.025, speed = 15.5},
+	AllStar = {shotSpread = 0.11,  tackleRate = 0.04,  tackleSuccess = 0.5, dunkMake = 0.97, blockRate = 0.04,  speed = 17},
 }
 function Config.botLevelFor(averageLevel)
 	if averageLevel < 10 then return "Rookie" end

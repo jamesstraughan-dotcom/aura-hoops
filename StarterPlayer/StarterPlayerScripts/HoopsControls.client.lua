@@ -205,8 +205,8 @@ end
 ------------------------------------------------------------------
 local arrow = Instance.new("BillboardGui")
 arrow.Name = "YourHoopArrow"
-arrow.Size = UDim2.new(0, 150, 0, 70)
-arrow.StudsOffset = Vector3.new(0, 7, 0)
+arrow.Size = UDim2.new(0, 120, 0, 56)
+arrow.StudsOffset = Vector3.new(0, 4, 0)
 arrow.AlwaysOnTop = true
 arrow.LightInfluence = 0
 arrow.Enabled = false
@@ -225,12 +225,26 @@ local function attackHoop()
 	local hoop = name and hoops:FindFirstChild(name)
 	return hoop and hoop:FindFirstChild("RimCenter")
 end
+local arrowWanted = false
 local function updateArrow()
 	local rim = attackHoop()
 	arrow.Adornee = rim
-	arrow.Enabled = rim ~= nil and onCourt()
+	arrowWanted = rim ~= nil and onCourt()
+	arrow.Enabled = arrowWanted
 	if player.Team then arrowText.TextColor3 = TEAM_COLOR[player.Team.Name] or Color3.new(1, 1, 1) end
 end
+-- hide the arrow when you're right under the hoop (it would be off the top of the screen)
+-- or when it would sit behind the score bar at the top
+RunService.RenderStepped:Connect(function()
+	if not arrowWanted then return end
+	local rim = arrow.Adornee
+	local root = myRoot()
+	local cam = workspace.CurrentCamera
+	if not rim or not root or not cam then arrow.Enabled = false return end
+	local near = ((rim.Position - root.Position) * Vector3.new(1, 0, 1)).Magnitude < 18
+	local screen = cam:WorldToViewportPoint(rim.Position + Vector3.new(0, 4, 0))
+	arrow.Enabled = not near and screen.Y > 120
+end)
 player:GetPropertyChangedSignal("Team"):Connect(updateArrow)
 player:GetAttributeChangedSignal("InMenu"):Connect(updateArrow)
 updateArrow()
@@ -515,7 +529,12 @@ end
 
 local moveReady = 0
 local function stepBack()
-	if charging or not iHaveBall() or os.clock() < moveReady or not MoveRemote then return end
+	if charging or not iHaveBall() or not MoveRemote then return end
+	if os.clock() < moveReady then
+		-- step back and spin share one recharge: say so instead of silently doing nothing
+		flash(string.format("Move recharging... %.1fs", moveReady - os.clock()), Color3.fromRGB(190, 180, 215))
+		return
+	end
 	local root = myRoot()
 	if not root or not spendStamina(Config.MOVE_STAMINA, "step back") then return end
 	moveReady = os.clock() + Config.MOVE_COOLDOWN
@@ -528,7 +547,12 @@ local function stepBack()
 end
 
 local function spinMove()
-	if charging or not iHaveBall() or os.clock() < moveReady or not MoveRemote then return end
+	if charging or not iHaveBall() or not MoveRemote then return end
+	if os.clock() < moveReady then
+		-- step back and spin share one recharge: say so instead of silently doing nothing
+		flash(string.format("Move recharging... %.1fs", moveReady - os.clock()), Color3.fromRGB(190, 180, 215))
+		return
+	end
 	local root = myRoot()
 	local hum = myHumanoid()
 	if not root or not hum or not spendStamina(Config.MOVE_STAMINA, "spin") then return end

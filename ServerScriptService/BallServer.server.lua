@@ -275,6 +275,40 @@ PhysicsService:CollisionGroupSetCollidable("Ball", "Players", false)
 PhysicsService:CollisionGroupSetCollidable("Players", "Players", false)
 ball.CollisionGroup = "Ball"
 
+-- COURT WALLS: invisible walls a few studs outside the lines stop players running into the stands
+-- (the ball and everything else pass straight through them)
+ensureGroup("CourtWalls")
+PhysicsService:CollisionGroupSetCollidable("CourtWalls", "Ball", false)
+PhysicsService:CollisionGroupSetCollidable("CourtWalls", "Default", false)
+PhysicsService:CollisionGroupSetCollidable("CourtWalls", "CourtWalls", false)
+task.spawn(function()
+	local c = workspace:WaitForChild("AuraHoopsCourt")
+	local floor = c:WaitForChild("CourtWood", 10)
+	if not floor or c:FindFirstChild("CourtWalls") then return end
+	local folder = Instance.new("Folder")
+	folder.Name = "CourtWalls"
+	local MARGIN, HEIGHT, THICK = 6, 40, 2
+	local half = floor.Size / 2
+	local function wall(offset, size)
+		local p = Instance.new("Part")
+		p.Anchored = true
+		p.Transparency = 1
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.CollisionGroup = "CourtWalls"
+		p.Size = size
+		p.CFrame = floor.CFrame * CFrame.new(offset)
+		p.Parent = folder
+	end
+	local w, d = half.X + MARGIN, half.Z + MARGIN
+	wall(Vector3.new(w + THICK / 2, HEIGHT / 2, 0), Vector3.new(THICK, HEIGHT, d * 2 + THICK * 2))
+	wall(Vector3.new(-w - THICK / 2, HEIGHT / 2, 0), Vector3.new(THICK, HEIGHT, d * 2 + THICK * 2))
+	wall(Vector3.new(0, HEIGHT / 2, d + THICK / 2), Vector3.new(w * 2 + THICK * 2, HEIGHT, THICK))
+	wall(Vector3.new(0, HEIGHT / 2, -d - THICK / 2), Vector3.new(w * 2 + THICK * 2, HEIGHT, THICK))
+	folder.Parent = c
+end)
+
 local function setCharacterGroup(character)
 	for _, d in ipairs(character:GetDescendants()) do
 		if d:IsA("BasePart") then d.CollisionGroup = "Players" end
@@ -515,6 +549,19 @@ local function resetBall()
 	serverOwnsBall()
 end
 
+-- FINAL BUZZER: once a queued game is over the ball goes back to the centre and nobody can grab it or score
+local frozen = false
+ReplicatedStorage:GetAttributeChangedSignal("MatchState"):Connect(function()
+	local over = ReplicatedStorage:GetAttribute("MatchState") == "Finished"
+	if over and not frozen then
+		frozen = true
+		resetBall()
+		shotScored = true
+	elseif not over then
+		frozen = false
+	end
+end)
+
 serverOwnsBall()
 
 local shoot -- defined below
@@ -564,7 +611,7 @@ RunService.Heartbeat:Connect(function(dt)
 				if d < bestDist and reachable and os.clock() > noGrabUntil then best, bestDist = character, d end
 			end
 		end
-		if best then giveBall(best) end
+		if best and not frozen then giveBall(best) end
 		local floor = court:FindFirstChild("CourtWood")
 		local half = floor and floor.Size / 2 or Vector3.new(25, 0, 47)
 		local pos = ball.Position - (floor and floor.Position or Vector3.zero)
@@ -1016,7 +1063,9 @@ local function kickoff(concedingTeam, delay)
 			end
 		end
 		local pool = #people > 0 and people or bots
-		if #pool == 0 then resetBall() return end
+		-- nobody on the other team (practice): leave the ball under the hoop as a rebound
+		-- instead of sending it back to centre court after every shot
+		if #pool == 0 then return end
 		local taker = pool[math.random(1, #pool)]
 		local centre = BALL_HOME * Vector3.new(1, 0, 1)
 		local count = {}
@@ -1119,7 +1168,7 @@ RunService.Heartbeat:Connect(function()
 	local now = ball.Position
 	local prev = lastBallPos
 	lastBallPos = now
-	if holder or shotScored or prev.Y <= now.Y then return end
+	if holder or shotScored or frozen or prev.Y <= now.Y then return end
 	for _, hoop in ipairs(hoopsFolder:GetChildren()) do
 		local rim = hoop.RimCenter.Position
 		if prev.Y > rim.Y and now.Y <= rim.Y then

@@ -27,6 +27,8 @@ gui.Name = "MenuHUD"
 gui.ResetOnSpawn = false
 gui.DisplayOrder = 20
 gui.IgnoreGuiInset = true
+-- children always draw above their parent frame (the results box score was hidden behind its panel)
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = player:WaitForChild("PlayerGui")
 
 local function make(class, props, parent)
@@ -69,27 +71,38 @@ end
 ------------------------------------------------------------------
 local menu = make("Frame", {Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Visible = false}, gui)
 -- dark fade on the left
-local side = make("Frame", {Size = UDim2.new(0, 420, 1, 0), BackgroundColor3 = DARK, BackgroundTransparency = 0.15, BorderSizePixel = 0}, menu)
+local side = make("Frame", {Name = "MenuSide", Size = UDim2.new(0, 420, 1, 0), BackgroundColor3 = DARK, BackgroundTransparency = 0.15, BorderSizePixel = 0}, menu)
 make("UIGradient", {Transparency = NumberSequence.new(0, 0.4), Rotation = 0}, side)
 text(side, {Size = UDim2.new(1, -60, 0, 70), Position = UDim2.new(0, 30, 0, 40), Font = Enum.Font.GothamBlack, TextXAlignment = Enum.TextXAlignment.Left, Text = "AURA HOOPS"})
 local titleGlow = text(side, {Size = UDim2.new(1, -60, 0, 24), Position = UDim2.new(0, 32, 0, 108), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = GOLD, Text = "GREEN OR NOTHING"})
 local profile = text(side, {Size = UDim2.new(1, -60, 0, 22), Position = UDim2.new(0, 32, 0, 140), TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.Gotham, TextColor3 = SOFT, Text = ""})
 
 local nav = make("Frame", {Size = UDim2.new(1, -60, 0, 470), Position = UDim2.new(0, 30, 0, 190), BackgroundTransparency = 1}, side)
-make("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 12)}, nav)
+-- a list on computers; two big columns on phones so every button is easy to tap
+local navList = make("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 10)}, nav)
+local navGrid = make("UIGridLayout", {SortOrder = Enum.SortOrder.LayoutOrder, CellSize = UDim2.new(0.5, -6, 0, 64), CellPadding = UDim2.new(0, 12, 0, 10)}, nil)
 local navButtons = {}
+local navColor = {}
 local function navButton(label, order, color)
-	local b = button(nav, {Size = UDim2.new(1, 0, 0, 54), LayoutOrder = order, Text = label, TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = color or CARD})
+	local b = button(nav, {Size = UDim2.new(1, 0, 0, 48), LayoutOrder = order, Text = label, TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = color or CARD})
 	navButtons[label] = b
+	navColor[b] = color or CARD
 	return b
 end
-local playB = navButton("PLAY", 1, PURPLE)
+local playB = navButton("PLAY", 1)
 local freeB = navButton("FREE PLAY", 2)
 local partyB = navButton("PARTY", 3)
 local ranksB = navButton("RANKS", 4)
-local lockerB = navButton("LOCKER & SHOP", 5)
-local passB = navButton("BALLER PASS", 6, Color3.fromRGB(150, 110, 10))
-local howB = navButton("HOW TO PLAY", 7)
+local perksB = navButton("PERKS", 5)
+local lockerB = navButton("LOCKER & SHOP", 6)
+local passB = navButton("BALLER PASS", 7, Color3.fromRGB(150, 110, 10))
+local howB = navButton("HOW TO PLAY", 8)
+-- the button for the open panel lights up purple; the rest go back to normal
+local function highlightNav(active)
+	for _, b in pairs(navButtons) do
+		b.BackgroundColor3 = (b == active) and PURPLE or navColor[b]
+	end
+end
 
 -- right-hand panels
 local content = make("Frame", {Name = "MenuPanel", Size = UDim2.new(0, 620, 0, 470), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 770, 0.5, 0), BackgroundColor3 = PANEL, BackgroundTransparency = 0.05, Visible = false}, menu)
@@ -101,7 +114,15 @@ local function layoutMenu()
 	local cam = workspace.CurrentCamera
 	if not cam then return end
 	local vp = cam.ViewportSize
-	local sScale = math.clamp(math.min(vp.Y / 690, vp.X * 0.42 / 420), 0.4, 1)
+	-- phones: buttons in two columns higher up, so they stay big enough for fingers
+	local touch = Config.isTouch()
+	navList.Parent = (not touch) and nav or nil
+	navGrid.Parent = touch and nav or nil
+	titleGlow.Visible = not touch
+	profile.Position = touch and UDim2.new(0, 32, 0, 112) or UDim2.new(0, 32, 0, 140)
+	nav.Position = touch and UDim2.new(0, 30, 0, 142) or UDim2.new(0, 30, 0, 190)
+	local designH = touch and 446 or 690
+	local sScale = math.clamp(math.min(vp.Y / designH, vp.X * 0.42 / 420), 0.4, 1)
 	sideScale.Scale = sScale
 	side.Size = UDim2.new(0, 420, 0, vp.Y / sScale)
 	local left = 420 * sScale + 14
@@ -289,7 +310,8 @@ end
 
 function panels.RANKS()
 	contentTitle.Text = "RANKS"
-	text(body, {Size = UDim2.new(1, 0, 0, 20), Font = Enum.Font.Gotham, TextColor3 = SOFT, TextXAlignment = Enum.TextXAlignment.Left,
+	text(body, {Size = UDim2.new(1, 0, 0, 40), Font = Enum.Font.Gotham, TextColor3 = SOFT, TextXAlignment = Enum.TextXAlignment.Left,
+		TextScaled = false, TextSize = 15, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top,
 		Text = "Each mode has its own rank. Play " .. Config.PLACEMENT_MATCHES .. " placement games, then win to climb. Bronze, Silver, Gold, Platinum, Diamond, Champion, Legend, Aura God."})
 	for i, pl in ipairs(Config.PLAYLISTS) do
 		local mmr = player:GetAttribute("MMR_" .. pl.id) or Config.START_MMR
@@ -297,7 +319,7 @@ function panels.RANKS()
 		local wins = player:GetAttribute("RankWins_" .. pl.id) or 0
 		local col = (i - 1) % 2
 		local rowN = (i - 1) // 2
-		local card = make("Frame", {Size = UDim2.new(0.5, -8, 0, 170), Position = UDim2.new(col * 0.5, col * 8, 0, 34 + rowN * 180), BackgroundColor3 = CARD}, body)
+		local card = make("Frame", {Size = UDim2.new(0.5, -8, 0, 165), Position = UDim2.new(col * 0.5, col * 8, 0, 46 + rowN * 172), BackgroundColor3 = CARD}, body)
 		corner(card, 10)
 		local _, name, div, color, placing = rankBadge(card, mmr, played, UDim2.new(0, 96, 0, 96), UDim2.new(0, 10, 0, 34))
 		text(card, {Size = UDim2.new(1, -20, 0, 26), Position = UDim2.new(0, 10, 0, 6), Font = Enum.Font.GothamBlack, TextXAlignment = Enum.TextXAlignment.Left, Text = pl.id .. " RANKED"})
@@ -315,6 +337,10 @@ function panels.RANKS()
 	end
 end
 
+local panelButton = {PLAY = playB, PARTY = partyB, RANKS = ranksB}
+content:GetPropertyChangedSignal("Visible"):Connect(function()
+	highlightNav(content.Visible and currentPanel and panelButton[currentPanel] or nil)
+end)
 local function openPanel(name)
 	if currentPanel == name and content.Visible then
 		content.Visible = false
@@ -325,6 +351,7 @@ local function openPanel(name)
 	clearBody()
 	panels[name]()
 	content.Visible = true
+	highlightNav(panelButton[name])
 end
 local function refreshPanel()
 	if currentPanel and content.Visible then clearBody() panels[currentPanel]() end
@@ -345,6 +372,13 @@ local function openShopHud(which)
 	if ev then ev:Fire(which) end
 end
 lockerB.MouseButton1Click:Connect(function() openShopHud("shop") end)
+perksB.MouseButton1Click:Connect(function()
+	content.Visible = false
+	currentPanel = nil
+	local perks = player.PlayerGui:FindFirstChild("PerksHUD")
+	local ev = perks and perks:FindFirstChild("Open")
+	if ev then ev:Fire() end
+end)
 passB.MouseButton1Click:Connect(function() openShopHud("pass") end)
 howB.MouseButton1Click:Connect(function()
 	content.Visible = false
@@ -390,7 +424,11 @@ againB.MouseButton1Click:Connect(function()
 	againB.BackgroundColor3 = CARD
 	send({action = "playAgain", mode = lastResult.mode, playlist = lastResult.playlist})
 end)
-menuB.MouseButton1Click:Connect(function() resultsDismissed = true results.Visible = false end)
+menuB.MouseButton1Click:Connect(function()
+	resultsDismissed = true
+	results.Visible = false
+	send({action = "resultsDone"})
+end)
 
 -- one row of the box score
 local function boxRow(cells, order, color, bold)
@@ -531,6 +569,8 @@ local function applyMenuState()
 	end
 	local shop = player.PlayerGui:FindFirstChild("ShopHUD")
 	if shop then shop:SetAttribute("InMenu", inMenu) end
+	-- phones: hide Roblox's thumbstick and jump button while the menu is up (they covered the buttons)
+	pcall(function() game:GetService("GuiService").TouchControlsEnabled = not inMenu end)
 	-- controllers get a pointer in the menu so every button can be reached
 	pcall(function()
 		local GamepadService = game:GetService("GamepadService")
